@@ -58,3 +58,14 @@ export type TransitionResult =
 
 export function transition(job: Job, to: JobState): TransitionResult;
 export function isTerminal(state: JobState): boolean;
+
+## src/core/jobStore.ts
+export interface JobStore {
+  all(): readonly Job[];
+  claimNext(): Job | null;
+  apply(issueKey: string, to: JobState, patch?: Partial<Job>): Promise<void>;
+  recordPrOpened(issueKey: string, prUrl: string): Promise<void>;
+  counts(): Readonly<Record<JobState, number>>;
+}
+
+export function loadOrCreate(dir: string, seed: readonly Job[]): Promise<JobStore>;
