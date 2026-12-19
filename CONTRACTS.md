@@ -29,3 +29,32 @@ export interface EventLog {
 }
 
 export function openEventLog(dir: string): EventLog;
+
+## src/core/jobState.ts
+export type JobState =
+  | 'queued' | 'claimed' | 'patched' | 'tests_passed' | 'gate_pending'
+  | 'gate_passed' | 'verified' | 'pr_opened' | 'done'
+  | 'quarantined' | 'deferred';
+
+export type Bucket = 'AUTO' | 'PROPOSE' | 'REFUSE';
+
+export interface Job {
+  readonly issueKey: string;
+  readonly ruleId: string;
+  readonly bucket: Bucket;
+  readonly filePath: string;
+  readonly state: JobState;
+  readonly attempts: number;
+  readonly lastFailureReason: string | null;
+  readonly branch: string | null;
+  readonly commitSha: string | null;
+  readonly prUrl: string | null;
+  readonly costUsd: number;
+}
+
+export type TransitionResult =
+  | { readonly ok: true; readonly job: Job }
+  | { readonly ok: false; readonly reason: string };
+
+export function transition(job: Job, to: JobState): TransitionResult;
+export function isTerminal(state: JobState): boolean;
