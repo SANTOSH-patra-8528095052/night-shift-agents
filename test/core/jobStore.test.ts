@@ -97,6 +97,30 @@ it("apply with an illegal transition throws and the on-disk file is unchanged", 
   });
 });
 
+it("failed persistence leaves in-memory state and queue.json unchanged", async () => {
+  await withTempDir(async (dir) => {
+    const seed: readonly Job[] = [makeJob("ISSUE-1", "queued", 0)];
+    const store = await loadOrCreate(dir, seed);
+
+    const queuePath = path.join(dir, "queue.json");
+    const before = await fs.readFile(queuePath, "utf8");
+
+    const tmpPath = path.join(dir, "queue.json.tmp");
+    await fs.mkdir(tmpPath, { recursive: true });
+
+    await expect(store.apply("ISSUE-1", "claimed")).rejects.toThrow();
+
+    const after = await fs.readFile(queuePath, "utf8");
+    expect(after).toBe(before);
+
+    const all = store.all();
+    expect(all).toHaveLength(1);
+    const job = all[0];
+    if (!job) throw new Error("Expected a job");
+    expect(job.state).toBe("queued");
+  });
+});
+
 it("claimNext returns queued jobs in order, then null when none remain", async () => {
   await withTempDir(async (dir) => {
     const seed: readonly Job[] = [

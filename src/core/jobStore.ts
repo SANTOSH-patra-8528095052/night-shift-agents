@@ -1,5 +1,5 @@
 import path from "node:path";
-import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
+import { mkdir, open, readFile, rename, stat } from "node:fs/promises";
 
 import { transition, type Bucket, type Job, type JobState } from "./jobState.js";
 
@@ -145,16 +145,7 @@ async function atomicWriteQueue(dir: string, jobs: readonly Job[]): Promise<void
     await handle.close();
   }
 
-  try {
-    await rename(tmp, file);
-  } catch (err) {
-    if (isErrno(err) && (err.code === "EEXIST" || err.code === "EPERM" || err.code === "ENOTEMPTY")) {
-      await rm(file, { force: true });
-      await rename(tmp, file);
-      return;
-    }
-    throw err;
-  }
+  await rename(tmp, file);
 }
 
 async function readQueue(dir: string): Promise<readonly Job[]> {
@@ -286,13 +277,15 @@ function makeJobStore(dir: string, initialJobs: readonly Job[]): JobStore {
 
     async apply(issueKey: string, to: JobState, patch?: Partial<Job>): Promise<void> {
       const patchObj: Partial<Job> = patch ?? {};
-      jobs = applyJob(jobs, issueKey, to, patchObj);
-      await atomicWriteQueue(dir, jobs);
+      const next = applyJob(jobs, issueKey, to, patchObj);
+      await atomicWriteQueue(dir, next);
+      jobs = next;
     },
 
     async recordPrOpened(issueKey: string, prUrl: string): Promise<void> {
-      jobs = recordPrOpenedJob(jobs, issueKey, prUrl);
-      await atomicWriteQueue(dir, jobs);
+      const next = recordPrOpenedJob(jobs, issueKey, prUrl);
+      await atomicWriteQueue(dir, next);
+      jobs = next;
     },
 
     counts(): Readonly<Record<JobState, number>> {
