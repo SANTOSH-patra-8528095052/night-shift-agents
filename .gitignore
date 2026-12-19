@@ -4,4 +4,7 @@
 !.omega/framework/
 node_modules/
 dist/
+coverage/
 .env
+runs/*
+!runs/.gitkeep
