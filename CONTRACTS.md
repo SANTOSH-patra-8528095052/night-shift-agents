@@ -21,3 +21,11 @@ export interface AgentEvent {
 
 export function formatStepId(n: number): string;
 export function validateEvent(value: unknown): AgentEvent;
+
+## src/core/eventLog.ts
+export interface EventLog {
+  append(event: AgentEvent): Promise<void>;
+  read(): Promise<{ events: AgentEvent[]; skippedLines: number }>;
+}
+
+export function openEventLog(dir: string): EventLog;
