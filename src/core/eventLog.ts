@@ -26,10 +26,20 @@ async function appendEvent(filePath: string, event: AgentEvent): Promise<void> {
 
   const handle = await open(filePath, "a");
   try {
-    await handle.write(line);
+    await writeCompleteLine(handle, line);
     await handle.sync();
   } finally {
     await handle.close();
+  }
+}
+
+async function writeCompleteLine(handle: import("node:fs/promises").FileHandle, line: string): Promise<void> {
+  const data = Buffer.from(line, "utf8");
+  let offset = 0;
+  while (offset < data.length) {
+    const result = await handle.write(data, offset, data.length - offset);
+    const bytesWritten = typeof result === "number" ? result : result.bytesWritten;
+    offset += bytesWritten;
   }
 }
 
