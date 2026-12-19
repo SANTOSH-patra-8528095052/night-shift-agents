@@ -29,6 +29,11 @@ export function formatStepId(n: number): string {
 }
 
 export function validateEvent(value: unknown): AgentEvent {
+  assertAgentEvent(value);
+  return value;
+}
+
+function assertAgentEvent(value: unknown): asserts value is AgentEvent {
   expectString('stepId', value);
   expectString('ts', value);
   expectAgent('agent', value);
@@ -50,8 +55,6 @@ export function validateEvent(value: unknown): AgentEvent {
   if (change !== null) {
     validateChangeString(change);
   }
-
-  return value as AgentEvent;
 }
 
 function expectString(field: string, value: unknown): string {
@@ -124,9 +127,8 @@ function readField(value: unknown, field: string): unknown {
   if (value === null || typeof value !== 'object') {
     throw new Error(`Missing field: ${field}`);
   }
-  const record = value as Record<string, unknown>;
-  if (!(field in record)) {
+  if (!(field in value)) {
     throw new Error(`Missing field: ${field}`);
   }
-  return record[field];
+  return Reflect.get(value, field);
 }
