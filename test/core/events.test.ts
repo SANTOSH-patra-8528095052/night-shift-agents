@@ -35,8 +35,9 @@ describe("validateEvent basics", () => {
   });
 
   it("a missing field is rejected and the message names that field", () => {
-    const { stepId: _stepId, ...eventWithoutStepId } = baseEvent;
-    expect(_stepId).toBe("S-01");
+    const eventWithoutStepId = Object.fromEntries(
+      Object.entries(baseEvent).filter(([key]) => key !== "stepId")
+    );
 
     expect(() => validateEvent(eventWithoutStepId)).toThrowError(/stepId/);
   });
