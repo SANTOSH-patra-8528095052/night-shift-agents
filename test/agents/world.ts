@@ -22,6 +22,8 @@ export interface WorldOptions {
   /** Called while the fake Tirion is "running", to kill the process mid-step. */
   readonly duringTirion?: () => Promise<void>;
   readonly costUsd?: number;
+  /** The first markReady call fails, as when GitHub is down for a moment. */
+  readonly failReadyOnce?: boolean;
   readonly today?: string;
 }
 
@@ -93,7 +95,7 @@ export async function saveFakePullRequest(root: string, pr: PullRequest): Promis
   await appendFile(path.join(root, "github.jsonl"), `${JSON.stringify(pr)}\n`);
 }
 
-function fakeGithub(root: string): PullRequests {
+function fakeGithub(root: string, options: WorldOptions): PullRequests {
   const find = async (branch: string): Promise<PullRequest | null> =>
     (await fakePullRequests(root)).find((pr) => pr.branch === branch) ?? null;
   const byNumber = async (number: number): Promise<PullRequest> => {
@@ -118,7 +120,14 @@ function fakeGithub(root: string): PullRequests {
       await saveFakePullRequest(root, pullRequest);
       return { ok: true, pullRequest, created: true, change: "opened" };
     },
-    markReady: (number) => update(number, { isDraft: false }),
+    markReady: async (number): ReturnType<PullRequests["markReady"]> => {
+      const marker = path.join(root, "ready-failed");
+      if (options.failReadyOnce === true && !existsSync(marker)) {
+        await writeFile(marker, "");
+        return { ok: false, reason: "gh_failed", detail: "HTTP 502", change: "Pull request step stopped." };
+      }
+      return update(number, { isDraft: false });
+    },
     addNeedsHumanLabel: (number) => update(number, { labels: ["needs-human"] })
   };
 }
@@ -163,7 +172,7 @@ export async function createWorld(root: string, options: WorldOptions = {}): Pro
   const services: NightServices = {
     sonar: fakeSonar(root, options),
     git: createGitOps({ targetRepoDir: repoDir, remoteUrl: remote }),
-    prs: fakeGithub(root),
+    prs: fakeGithub(root, options),
     tirion: fakeTirion(root, options),
     runTests: async () => {
       await mkdir(path.join(repoDir, "coverage"), { recursive: true });

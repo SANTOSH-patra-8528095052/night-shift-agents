@@ -73,13 +73,20 @@ function parsePointer(value: unknown): RunPointer | null {
   return { runId, deadline, finished };
 }
 
+/** Today's date, or date-2, date-3 and so on when an earlier run that day already finished. */
+function freshRunId(options: NightOptions, date: string): string {
+  let runId = date;
+  for (let n = 2; existsSync(runDirFor(options.dataDir, runId)); n += 1) runId = `${date}-${String(n)}`;
+  return runId;
+}
+
 /** Continues the unfinished run, or starts today's. */
 async function choosePointer(options: NightOptions, file: string): Promise<{ pointer: RunPointer; resumed: boolean }> {
   const saved = parsePointer(await readJsonIfPresent(file));
   if (saved !== null && !saved.finished) return { pointer: saved, resumed: true };
   const now = options.services.now();
   const pointer = {
-    runId: now.toISOString().slice(0, 10),
+    runId: freshRunId(options, now.toISOString().slice(0, 10)),
     deadline: new Date(now.getTime() + options.hours * 3_600_000).toISOString(),
     finished: false
   };
@@ -155,7 +162,7 @@ async function listClosed(context: NightContext): Promise<void> {
 
 async function reviewEarlierNights(context: NightContext): Promise<void> {
   const runs = await readdir(path.join(context.paths.dataDir, "runs"));
-  for (const runId of runs.filter((name) => /^\d{4}-\d{2}-\d{2}$/.test(name)).sort()) {
+  for (const runId of runs.filter((name) => /^\d{4}-\d{2}-\d{2}(-\d+)?$/.test(name)).sort()) {
     await confirmNight(context, runId);
   }
   await listClosed(context);

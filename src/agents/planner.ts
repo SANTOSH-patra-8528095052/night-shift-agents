@@ -74,6 +74,16 @@ interface Sorted {
   skipped: number;
 }
 
+/**
+ * An issue with a PR is left alone, unless that PR is still a draft: then an earlier
+ * night stopped half way (a broken tool, say) and the same PR is finished.
+ */
+async function hasFinishedPr(context: NightContext, issueKey: string): Promise<boolean> {
+  if (context.ledger.get(issueKey) === null) return false;
+  const found = await context.services.prs.findForIssue(issueKey);
+  return !(found.ok && found.pullRequest?.state === "OPEN" && found.pullRequest.isDraft);
+}
+
 async function sortIssue(
   context: NightContext,
   issue: SonarIssue,
@@ -82,7 +92,7 @@ async function sortIssue(
 ): Promise<void> {
   const about = { agent: "planner" as const, issueKey: issue.key, ruleId: issue.rule };
   const where = `${issue.component}:${String(issue.line ?? 0)}`;
-  if (context.ledger.get(issue.key) !== null || !isIssueKey(issue.key)) {
+  if (!isIssueKey(issue.key) || (await hasFinishedPr(context, issue.key))) {
     sorted.skipped += 1;
     const change = `Skipped ${where}: a pull request already exists for this issue`;
     await record(context, { ...about, action: "skip issue", change });

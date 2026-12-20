@@ -25,6 +25,22 @@ function describeProblem(failure: GitFailure | PullRequestFailure): string {
   return `${failure.reason}: ${failure.detail}`;
 }
 
+/**
+ * A broken tool of ours (GitHub, git) is not the issue's fault, so it earns no strike.
+ * The job is set aside, and the branch already pushed is picked up on a later night.
+ */
+async function infrastructureFailure(context: NightContext, job: Job, step: WorkerStep, reason: string): Promise<StepOutcome> {
+  await context.store.apply(job.issueKey, "deferred");
+  await record(context, {
+    agent: "worker",
+    action: "defer job",
+    result: "deferred",
+    job: findJob(context.store, job.issueKey),
+    change: `Deferred ${job.filePath}: the ${step} step could not run, not the fix's fault: ${reason}`
+  });
+  return { step, status: "deferred" };
+}
+
 /** Ends this attempt: back to the queue, or quarantined at the mode's strike limit. */
 async function fail(context: NightContext, job: Job, step: WorkerStep, reason: string): Promise<StepOutcome> {
   const { strikes } = context.config.modes[context.budget.state().mode];
@@ -201,13 +217,13 @@ async function ensureDraft(context: NightContext, job: Job): Promise<string | Pu
 /** Pushes the commit and makes sure the one draft PR for this issue exists. */
 const publish: Action = async (context, job) => {
   const pushed = await context.services.git.pushBranch(job.issueKey, job.filePath);
-  if (!pushed.ok) return fail(context, job, "publish", describeProblem(pushed));
+  if (!pushed.ok) return infrastructureFailure(context, job, "publish", describeProblem(pushed));
   const url = await ensureDraft(context, job);
-  if (typeof url !== "string") return fail(context, job, "publish", describeProblem(url));
+  if (typeof url !== "string") return infrastructureFailure(context, job, "publish", describeProblem(url));
   if (job.prUrl === null) await context.store.recordPrOpened(job.issueKey, url);
   if (job.bucket === "PROPOSE") {
     const labelled = await context.services.prs.addNeedsHumanLabel(pullRequestNumber(url));
-    if (!labelled.ok) return fail(context, job, "publish", describeProblem(labelled));
+    if (!labelled.ok) return infrastructureFailure(context, job, "publish", describeProblem(labelled));
   }
   await context.store.apply(job.issueKey, "gate_pending", { commitSha: pushed.commitSha });
   const after = findJob(context.store, job.issueKey);
@@ -250,7 +266,7 @@ const gate: Action = async (context, job) => {
 const ready: Action = async (context, job) => {
   if (job.prUrl === null) return fail(context, job, "ready", "there is no pull request");
   const marked = await context.services.prs.markReady(pullRequestNumber(job.prUrl));
-  if (!marked.ok) return fail(context, job, "ready", describeProblem(marked));
+  if (!marked.ok) return infrastructureFailure(context, job, "ready", describeProblem(marked));
   await context.store.apply(job.issueKey, "pr_opened");
   const next = job.bucket === "PROPOSE" ? "a person must approve it" : "a person must merge it";
   await record(context, {

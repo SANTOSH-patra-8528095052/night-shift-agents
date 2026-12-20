@@ -113,6 +113,23 @@ describe("the budget", { timeout: 120_000 }, () => {
   });
 });
 
+describe("a broken tool", { timeout: 120_000 }, () => {
+  it("defers without a strike, then finishes the same draft PR on the next run", async () => {
+    const first = await night(await start({ failReadyOnce: true }));
+    const log = await events(first);
+    expect(log.some((event) => event.action === "defer job" && event.change?.includes("not the fix's fault"))).toBe(true);
+    expect(log.some((event) => event.action === "fail attempt" || event.action === "quarantine job")).toBe(false);
+
+    const second = await night(await start({ failReadyOnce: true }));
+
+    expect(path.basename(second)).toBe(`${path.basename(first)}-2`);
+    const prs = await fakePullRequests(root);
+    expect(prs).toHaveLength(2);
+    expect(prs.every((pr) => !pr.isDraft)).toBe(true);
+    expect((await events(second)).filter((event) => event.action === "mark ready")).toHaveLength(1);
+  });
+});
+
 describe("later nights", { timeout: 120_000 }, () => {
   it("confirms a merged fix and lists a PR closed without merging", async () => {
     const first = await night(await start());
