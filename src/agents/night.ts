@@ -162,7 +162,7 @@ async function listClosed(context: NightContext): Promise<void> {
 
 async function reviewEarlierNights(context: NightContext): Promise<void> {
   const runs = await readdir(path.join(context.paths.dataDir, "runs"));
-  for (const runId of runs.filter((name) => /^\d{4}-\d{2}-\d{2}(-\d+)?$/.test(name)).sort()) {
+  for (const runId of runs.filter((name) => /^\d{4}-\d{2}-\d{2}(-\d+)?$/.test(name)).sort((a, b) => a.localeCompare(b))) {
     await confirmNight(context, runId);
   }
   await listClosed(context);

@@ -1,0 +1,35 @@
+import { readFile } from "node:fs/promises";
+
+import { withOutcome, type NightReport, type Outcome } from "./model.js";
+
+export type Post = (url: string, form: FormData) => Promise<{ ok: boolean; status: number }>;
+
+const realPost: Post = async (url, form) => {
+  const response = await fetch(url, { method: "POST", body: form });
+  return { ok: response.ok, status: response.status };
+};
+
+export function headline(report: NightReport, pageUrl: string): string {
+  const n = (...o: Outcome[]): number => withOutcome(report, ...o).length;
+  return `Night Shift ${report.runId}: ${String(n("ready", "confirmed"))} fixed, ${String(n("refused"))} refused, ` +
+    `${String(n("quarantined"))} doghoused, ${String(n("deferred"))} deferred. ${pageUrl}`;
+}
+
+/** Sends the tally, and the audio when there is one. The URL comes from the caller, never from a file. */
+export async function notifyDiscord(
+  webhookUrl: string | undefined,
+  report: NightReport,
+  pageUrl: string,
+  audioPath: string | null,
+  post: Post = realPost
+): Promise<"sent" | "not_configured" | "failed"> {
+  if (webhookUrl === undefined || webhookUrl === "") return "not_configured";
+  const form = new FormData();
+  form.set("content", headline(report, pageUrl));
+  if (audioPath !== null) form.set("files[0]", new Blob([await readFile(audioPath)], { type: "audio/mpeg" }), "report.mp3");
+  try {
+    return (await post(webhookUrl, form)).ok ? "sent" : "failed";
+  } catch {
+    return "failed";
+  }
+}

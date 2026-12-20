@@ -1,0 +1,65 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+
+import type { AgentEvent } from "../../src/core/events.js";
+import { notifyDiscord } from "../../src/report/discord.js";
+import { buildReport } from "../../src/report/model.js";
+import { episodeTitle, panelSet, renderSitcom } from "../../src/report/sitcom.js";
+import { voicemailScript, writeVoicemail } from "../../src/report/voicemail.js";
+import { page } from "../../src/report/write.js";
+import { removeTempFolders, tempFolder } from "../worker/support.js";
+
+afterEach(removeTempFolders, 60_000);
+
+let n = 0;
+function ev(fields: Partial<AgentEvent>): AgentEvent {
+  n += 1;
+  return { stepId: `S-${String(n).padStart(2, "0")}`, ts: "2026-01-02T01:00:00.000Z", agent: "worker", action: "x", result: "ok",
+    issueKey: null, ruleId: null, gateVerdict: "not_run", commitSha: null, prUrl: null, tokens: null, costUsd: null, change: null, ...fields };
+}
+const good = [
+  ev({ action: "mark ready", issueKey: "A", ruleId: "r:1", change: "PR ready" }),
+  ev({ action: "triage issue", result: "refused", issueKey: "B", ruleId: "r:2", change: "REFUSE a.ts" })
+];
+const bad = [ev({ action: "quarantine job", result: "failed", issueKey: "C", ruleId: "r:3", change: "failed twice" })];
+
+describe("sitcom report", () => {
+  it("derives the title from the log", () => {
+    expect(episodeTitle(buildReport("r", good, 0))).toBe("The One Where the Tests Finally Pass");
+    expect(episodeTitle(buildReport("r", bad, 0))).toBe("The One With the 1 Doghoused");
+    expect(episodeTitle(buildReport("r", [], 0))).toBe("The One Where Nothing Happened");
+    expect(panelSet(buildReport("r", good, 0))).toBe("clean");
+  });
+
+  it("covers every issue with its step id and gives refused rows no commit link", () => {
+    const report = buildReport("r", [...good, ...bad], 0);
+    const html = renderSitcom(report);
+    for (const entry of report.entries) expect(html).toContain(entry.stepId);
+    expect(html).toContain("DOGHOUSED");
+    expect(html).not.toContain("/commits/");
+    expect(page(report)).toContain('id="sitcom"');
+  });
+});
+
+describe("voicemail and discord", () => {
+  it("writes a script from the report and survives a missing synthesizer", async () => {
+    const dir = await tempFolder();
+    const report = buildReport("r", good, 0);
+    expect(voicemailScript(report)).toContain("step");
+    const failing = (): Promise<void> => Promise.reject(new Error("no piper"));
+    expect(await writeVoicemail(dir, report, { model: "m", lengthScale: 0.95, noiseW: 0.8 }, failing)).toBeNull();
+    expect(await readFile(path.join(dir, "script.txt"), "utf8")).toContain("Can I go home now?");
+  });
+
+  it("posts the tally, reports a missing webhook, and a failed post", async () => {
+    const report = buildReport("r", good, 0);
+    const sent: FormData[] = [];
+    const ok = (_u: string, form: FormData): Promise<{ ok: boolean; status: number }> => { sent.push(form); return Promise.resolve({ ok: true, status: 204 }); };
+    expect(await notifyDiscord(undefined, report, "p", null, ok)).toBe("not_configured");
+    expect(await notifyDiscord("https://d.test/h", report, "p", null, ok)).toBe("sent");
+    expect(sent[0]?.get("content")).toContain("1 fixed, 1 refused");
+    const boom = (): Promise<{ ok: boolean; status: number }> => Promise.reject(new Error("x"));
+    expect(await notifyDiscord("https://d.test/h", report, "p", null, boom)).toBe("failed");
+  });
+});

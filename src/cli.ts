@@ -8,6 +8,9 @@ import { loadConfig, type NightConfig } from "./agents/config.js";
 import { runDirFor, type NightServices } from "./agents/context.js";
 import { runNight } from "./agents/night.js";
 import { isModeName } from "./core/budget.js";
+import { openEventLog } from "./core/eventLog.js";
+import { notifyDiscord } from "./report/discord.js";
+import { buildReport } from "./report/model.js";
 import { writeReport } from "./report/write.js";
 import { createSonarClient } from "./sonar/client.js";
 import { createGitOps } from "./worker/gitOps.js";
@@ -25,6 +28,12 @@ const usage = `Usage:
 
 function say(text: string): void {
   process.stdout.write(`${text}\n`);
+}
+
+/** A folder given on the command line: absolute, with no parent steps or control characters. */
+function safeFolder(raw: string): string {
+  if (/[\p{Cc}]/u.test(raw) || raw.split(/[\\/]/).includes("..")) throw new Error(`Not a safe folder: ${raw}`);
+  return path.resolve(raw);
 }
 
 async function ensureClone(config: NightConfig, repoDir: string): Promise<void> {
@@ -78,7 +87,7 @@ async function report(dataDir: string, runId: string | undefined): Promise<void>
 async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
   const { values, positionals } = parseCli(rest);
-  const dataDir = path.resolve(values.data ?? projectDir);
+  const dataDir = safeFolder(values.data ?? projectDir);
   if (command === "report") return report(dataDir, positionals[0]);
   if (command !== "run") throw new Error(usage);
   const config = await loadConfig(path.resolve(values.config ?? path.join(projectDir, "config", "night.json")));
@@ -99,7 +108,17 @@ async function main(): Promise<void> {
     hours: readNumber(values.hours ?? "0", "hours"),
     everyMinutes
   });
-  say(`Run ${result.runId} finished. Report: ${await writeReport(result.runDir)}`);
+  await finish(result.runId, result.runDir);
+}
+
+/** Renders the morning report, then the voicemail and the Discord message when they are set up. */
+async function finish(runId: string, runDir: string): Promise<void> {
+  const file = await writeReport(runDir, { model: "en_GB-alan-medium", lengthScale: 0.95, noiseW: 0.8 });
+  say(`Run ${runId} finished. Report: ${file}`);
+  const audio = existsSync(path.join(runDir, "report.mp3")) ? path.join(runDir, "report.mp3") : null;
+  const { events, skippedLines } = await openEventLog(runDir).read();
+  const sent = await notifyDiscord(process.env.DISCORD_WEBHOOK_URL, buildReport(runId, events, skippedLines), file, audio);
+  say(`Discord: ${sent}${audio === null ? " (no voicemail audio: Piper is not installed)" : ""}`);
 }
 
 try {

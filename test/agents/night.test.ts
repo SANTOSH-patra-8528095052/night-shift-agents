@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -163,8 +163,10 @@ describe("only one worker at a time", () => {
   it("replaces a lock left by a process that is gone", async () => {
     const file = path.join(root, "state", "night.lock");
     await (await acquireLock(file))();
-    await import("node:fs/promises").then(({ writeFile }) => writeFile(file, "999999999"));
+    await writeFile(file, "999999999");
 
-    await (await acquireLock(file))();
+    const release = await acquireLock(file);
+    expect(await readFile(file, "utf8")).toBe(String(process.pid));
+    await release();
   });
 });
