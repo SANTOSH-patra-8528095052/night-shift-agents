@@ -13,7 +13,25 @@ export interface Adapter {
   readonly ruleOverrides: Readonly<Record<string, Bucket>>;
 }
 
-const bucketValues = new Set<Bucket>(["AUTO", "PROPOSE", "REFUSE"]);
+/** Root files that tell which language's manifest is missing. Used only in the error text. */
+const LANGUAGE_MARKERS: ReadonlyArray<readonly [marker: string, language: string]> = [
+  ["tsconfig.json", "typescript"],
+  ["package.json", "typescript"],
+  ["pyproject.toml", "python"],
+  ["requirements.txt", "python"],
+  ["setup.py", "python"],
+  ["pom.xml", "java"],
+  ["build.gradle", "java"],
+  ["build.gradle.kts", "java"],
+  ["go.mod", "go"],
+  ["Cargo.toml", "rust"],
+  ["Gemfile", "ruby"],
+  ["composer.json", "php"]
+];
+
+function isBucket(value: unknown): value is Bucket {
+  return value === "AUTO" || value === "PROPOSE" || value === "REFUSE";
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   if (value === null) return false;
@@ -66,9 +84,8 @@ function readRuleOverridesField(
 
   const out: Record<string, Bucket> = {};
   for (const [k, rv] of Object.entries(v)) {
-    if (typeof rv !== "string") fail(filename, key);
-    if (!bucketValues.has(rv as Bucket)) fail(filename, key);
-    out[k] = rv as Bucket;
+    if (!isBucket(rv)) fail(filename, key);
+    out[k] = rv;
   }
 
   return out;
@@ -96,10 +113,19 @@ function validateAdapterManifest(value: unknown, filename: string): Adapter {
   };
 }
 
+function parseManifest(raw: string, filename: string): unknown {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed;
+  } catch (cause) {
+    throw new Error(`Invalid adapter manifest ${filename}: not valid JSON`, { cause });
+  }
+}
+
 async function loadAndValidateManifest(filePath: string): Promise<{ filename: string; adapter: Adapter }> {
   const filename = path.basename(filePath);
   const raw = await readFile(filePath, "utf8");
-  const parsed: unknown = JSON.parse(raw);
+  const parsed = parseManifest(raw, filename);
   return { filename, adapter: validateAdapterManifest(parsed, filename) };
 }
 
@@ -108,16 +134,18 @@ async function fileExists(filePath: string): Promise<boolean> {
     await stat(filePath);
     return true;
   } catch (err) {
-    if (err instanceof Error && "code" in err) {
-      const anyErr = err as { code?: unknown };
-      if (anyErr.code === "ENOENT") return false;
-    }
-    return false;
+    if (err instanceof Error && "code" in err && err.code === "ENOENT") return false;
+    throw err;
   }
 }
 
-function neededManifestNamesFromRepo(): readonly string[] {
-  return ["adapters/typescript.json"];
+async function neededManifest(targetRepo: string): Promise<string> {
+  for (const [marker, language] of LANGUAGE_MARKERS) {
+    if (await fileExists(path.join(targetRepo, marker))) {
+      return `Found ${marker}, so add adapters/${language}.json`;
+    }
+  }
+  return "Add adapters/<language>.json with a detect entry that names a root file of the repo";
 }
 
 async function loadManifests(
@@ -154,12 +182,9 @@ function matchesToAmbiguousError(matches: ReadonlyArray<{ adapter: Adapter }>): 
   return new Error(`Ambiguous adapter match: ${langs}`);
 }
 
-function noMatchError(checked: ReadonlyArray<string>): Error {
+function noMatchError(checked: ReadonlyArray<string>, needed: string): Error {
   const checkedStr = checked.length === 0 ? "(none)" : checked.join(", ");
-  const needed = neededManifestNamesFromRepo();
-  return new Error(
-    `No adapter matched. Checked manifests: ${checkedStr}. ${needed.join(", ")}`
-  );
+  return new Error(`No adapter matched. Checked manifests: ${checkedStr}. ${needed}.`);
 }
 
 export async function loadAdapter(adaptersDir: string, targetRepo: string): Promise<Adapter> {
@@ -170,7 +195,7 @@ export async function loadAdapter(adaptersDir: string, targetRepo: string): Prom
     if (await adapterMatches(m.adapter, targetRepo)) matches.push(m);
   }
 
-  if (matches.length === 0) throw noMatchError(checked);
+  if (matches.length === 0) throw noMatchError(checked, await neededManifest(targetRepo));
   if (matches.length > 1) throw matchesToAmbiguousError(matches);
 
   const only = matches[0];
