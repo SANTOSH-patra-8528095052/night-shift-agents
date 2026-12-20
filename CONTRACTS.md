@@ -69,3 +69,52 @@ export interface JobStore {
 }
 
 export function loadOrCreate(dir: string, seed: readonly Job[]): Promise<JobStore>;
+
+## src/sonar/client.ts
+export interface SonarIssue {
+  readonly key: string;
+  readonly rule: string;
+  readonly type: 'BUG' | 'VULNERABILITY' | 'CODE_SMELL';
+  readonly severity: string;
+  readonly tags: readonly string[];
+  readonly component: string;
+  readonly line: number | null;
+  readonly message: string;
+}
+
+export type GateStatus = 'passed' | 'failed' | 'pending';
+
+export interface SonarClient {
+  fetchOpenIssues(projectKey: string, branch?: string): Promise<SonarIssue[]>;
+  getGateStatus(projectKey: string, branch: string): Promise<GateStatus>;
+  isIssueResolved(issueKey: string): Promise<boolean>;
+}
+
+export function createSonarClient(baseUrl: string, token: string): SonarClient;
+
+## src/core/triage.ts
+export interface TriageInput {
+  readonly issue: SonarIssue;
+  readonly hasCoverage: boolean;
+  readonly sensitivePaths: readonly string[];
+  readonly ruleOverrides: Readonly<Record<string, Bucket>>;
+}
+export interface TriageDecision {
+  readonly bucket: Bucket;
+  readonly reason: string;
+  readonly clause: number;
+}
+export function triage(input: TriageInput): TriageDecision;
+
+## src/core/adapter.ts
+export interface Adapter {
+  readonly language: string;
+  readonly detect: readonly string[];
+  readonly install: string;
+  readonly test: string;
+  readonly coverage: { readonly format: string; readonly path: string };
+  readonly sensitivePaths: readonly string[];
+  readonly ruleOverrides: Readonly<Record<string, Bucket>>;
+}
+
+export function loadAdapter(adaptersDir: string, targetRepo: string): Promise<Adapter>;

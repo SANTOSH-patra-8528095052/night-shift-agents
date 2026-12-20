@@ -1,0 +1,13 @@
+{
+  "language": "typescript",
+  "detect": ["package.json", "tsconfig.json"],
+  "install": "npm ci",
+  "test": "npm test -- --coverage",
+  "coverage": { "format": "lcov", "path": "coverage/lcov.info" },
+  "sensitivePaths": ["**/auth/**", "**/crypto/**", "**/payment*/**", "**/worker/**"],
+  "ruleOverrides": {
+    "typescript:S5689": "REFUSE",
+    "typescript:S9383": "PROPOSE",
+    "typescript:S1763": "REFUSE"
+  }
+}

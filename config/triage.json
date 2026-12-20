@@ -1,0 +1,4 @@
+{
+  "securityTags": ["security"],
+  "unusedTags": ["unused", "redundant"]
+}

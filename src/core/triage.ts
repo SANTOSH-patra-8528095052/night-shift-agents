@@ -1,0 +1,194 @@
+import path from "node:path";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import type { SonarIssue } from "../sonar/client.js";
+import type { Bucket } from "./jobState.js";
+
+export interface TriageInput {
+  readonly issue: SonarIssue;
+  readonly hasCoverage: boolean;
+  readonly sensitivePaths: readonly string[];
+  readonly ruleOverrides: Readonly<Record<string, Bucket>>;
+}
+
+export interface TriageDecision {
+  readonly bucket: Bucket;
+  readonly reason: string;
+  readonly clause: number;
+}
+
+type TriageConfig = {
+  readonly securityTags: readonly string[];
+  readonly unusedTags: readonly string[];
+};
+
+const CONFIG_PATH = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../config/triage.json"
+);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  if (value === null) return false;
+  if (typeof value !== "object") return false;
+  if (Array.isArray(value)) return false;
+  return true;
+}
+
+function validateStringArray(value: unknown, field: string): readonly string[] {
+  if (!Array.isArray(value)) {
+    throw new Error(`Invalid triage config: ${field} must be an array`);
+  }
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") {
+      throw new Error(`Invalid triage config: ${field} must be an array of strings`);
+    }
+    out.push(item);
+  }
+  return out;
+}
+
+function loadTriageConfig(): TriageConfig {
+  const raw = readFileSync(CONFIG_PATH, "utf8");
+  const parsed: unknown = JSON.parse(raw);
+
+  if (!isRecord(parsed)) {
+    throw new Error("Invalid triage config: root must be an object");
+  }
+
+  const keys = Object.keys(parsed);
+  keys.sort();
+  const expected = ["securityTags", "unusedTags"].sort();
+  if (keys.length !== expected.length) {
+    throw new Error("Invalid triage config: unexpected keys");
+  }
+  for (let i = 0; i < keys.length; i++) {
+    if (keys[i] !== expected[i]) {
+      throw new Error("Invalid triage config: unexpected keys");
+    }
+  }
+
+  return {
+    securityTags: validateStringArray(parsed.securityTags, "securityTags"),
+    unusedTags: validateStringArray(parsed.unusedTags, "unusedTags")
+  };
+}
+
+const triageConfig: TriageConfig = loadTriageConfig();
+
+function globMatches(patternRaw: string, valueRaw: string): boolean {
+  const pattern = patternRaw.replace(/\\/g, "/");
+  const value = valueRaw.replace(/\\/g, "/");
+
+  const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+  const placeholder = "__DOUBLE_STAR__";
+  const withDouble = escaped.replace(/\*\*/g, placeholder);
+  const withSingle = withDouble.replace(/\*/g, "[^/]*");
+  const regexSource = "^" + withSingle.replace(new RegExp(placeholder, "g"), ".*") + "$";
+  const re = new RegExp(regexSource);
+  return re.test(value);
+}
+
+function matchesAnyTag(tags: readonly string[], allowed: readonly string[]): string | null {
+  for (const t of tags) {
+    if (allowed.includes(t)) return t;
+  }
+  return null;
+}
+
+function clause1(input: TriageInput): TriageDecision | null {
+  const issue = input.issue;
+
+  if (issue.type === "VULNERABILITY") {
+    return {
+      bucket: "REFUSE",
+      clause: 1,
+      reason: "Clause 1: issue type matched VULNERABILITY"
+    };
+  }
+
+  const securityTag = matchesAnyTag(issue.tags, triageConfig.securityTags);
+  if (securityTag === null) return null;
+
+  return {
+    bucket: "REFUSE",
+    clause: 1,
+    reason: "Clause 1: security tag matched " + securityTag
+  };
+}
+
+function clause2(input: TriageInput): TriageDecision | null {
+  const issue = input.issue;
+
+  for (const sensitive of input.sensitivePaths) {
+    if (!globMatches(sensitive, issue.component)) continue;
+
+    return {
+      bucket: "REFUSE",
+      clause: 2,
+      reason: "Clause 2: component matched glob " + sensitive
+    };
+  }
+
+  return null;
+}
+
+function clause3(input: TriageInput): TriageDecision | null {
+  if (input.hasCoverage) return null;
+
+  return {
+    bucket: "REFUSE",
+    clause: 3,
+    reason: "Clause 3: no coverage (hasCoverage=false)"
+  };
+}
+
+function clause4(input: TriageInput): TriageDecision | null {
+  const issue = input.issue;
+  if (issue.type !== "CODE_SMELL") return null;
+
+  const unusedTag = matchesAnyTag(issue.tags, triageConfig.unusedTags);
+  if (unusedTag === null) return null;
+
+  return {
+    bucket: "AUTO",
+    clause: 4,
+    reason: "Clause 4: unused tag matched " + unusedTag
+  };
+}
+
+function clause5(input: TriageInput): TriageDecision | null {
+  const issue = input.issue;
+  const overridden = input.ruleOverrides[issue.rule];
+  if (overridden === undefined) return null;
+
+  return {
+    bucket: overridden,
+    clause: 5,
+    reason: "Clause 5: rule override matched " + issue.rule + " -> " + overridden
+  };
+}
+
+export function triage(input: TriageInput): TriageDecision {
+  const c1 = clause1(input);
+  if (c1 !== null) return c1;
+
+  const c2 = clause2(input);
+  if (c2 !== null) return c2;
+
+  const c3 = clause3(input);
+  if (c3 !== null) return c3;
+
+  const c4 = clause4(input);
+  if (c4 !== null) return c4;
+
+  const c5 = clause5(input);
+  if (c5 !== null) return c5;
+
+  return {
+    bucket: "PROPOSE",
+    clause: 6,
+    reason: "Clause 6: no match for clauses 1-5"
+  };
+}
