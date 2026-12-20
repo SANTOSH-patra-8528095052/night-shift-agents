@@ -1,0 +1,9 @@
+{
+  "id": "worker",
+  "name": "Night Shift Worker",
+  "description": "Takes one queued job at a time: Tirion fix, tests, commit, draft PR, quality gate, ready for review.",
+  "instructions": "Run exactly the tool named in the request. Only Tirion edits code. Never force-push and never merge.",
+  "model": "night-shift-policy",
+  "modalities": ["text"],
+  "tools": ["claim_job", "fix_with_tirion", "test_change", "open_draft_pr", "check_quality_gate", "mark_ready"]
+}

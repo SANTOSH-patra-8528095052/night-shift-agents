@@ -7,7 +7,7 @@ const tsconfigRootDir = dirname(fileURLToPath(import.meta.url));
 
 export default tseslint.config(
   {
-    ignores: ["dist", "coverage", "node_modules", "runs", "eslint.config.js"]
+    ignores: ["dist", "coverage", "node_modules", "runs", "work", "state", "eslint.config.js"]
   },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
@@ -32,7 +32,7 @@ export default tseslint.config(
     }
   },
   {
-    files: ["quickstart.ts", "scripts/check-scaffold.ts"],
+    files: ["scripts/check-scaffold.ts", "scripts/plug-test.ts"],
     rules: {
       "no-console": "off"
     }

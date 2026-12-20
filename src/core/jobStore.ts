@@ -34,6 +34,8 @@ export interface JobStore {
   ): Promise<void>;
   /** Saves the draft PR's URL. Allowed once, from tests_passed onwards. */
   recordPrOpened(issueKey: string, prUrl: string): Promise<void>;
+  /** Adds jobs with unknown keys; known jobs stay as saved. */
+  add(seed: readonly Job[]): Promise<void>;
   counts(): Readonly<Record<JobState, number>>;
 }
 
@@ -341,6 +343,13 @@ function recordPrOpenedJob(
   return replaceJob(jobs, Object.freeze({ ...job, prUrl }));
 }
 
+/** Keeps every known job as it is and appends the ones with new keys. */
+function withNewJobs(known: readonly Job[], seed: readonly Job[]): readonly Job[] {
+  assertIsJobList(seed);
+  const keys = new Set(known.map((job) => job.issueKey));
+  return [...known, ...seed.filter((job) => !keys.has(job.issueKey))];
+}
+
 function makeJobStore(file: string, initialJobs: readonly Job[]): JobStore {
   let jobs = initialJobs;
   const serialize = createSerializer();
@@ -381,6 +390,8 @@ function makeJobStore(file: string, initialJobs: readonly Job[]): JobStore {
     recordPrOpened(issueKey: string, prUrl: string): Promise<void> {
       return save((current) => recordPrOpenedJob(current, issueKey, prUrl));
     },
+
+    add: (seed: readonly Job[]): Promise<void> => save((current) => withNewJobs(current, seed)),
 
     counts(): Readonly<Record<JobState, number>> {
       return countsJobs(jobs);

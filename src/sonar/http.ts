@@ -67,7 +67,8 @@ function errorDetail(text: string, token: string): string {
   for (const entry of body.errors) {
     if (isRecord(entry) && typeof entry.msg === "string") messages.push(entry.msg);
   }
-  return messages.join("; ").replaceAll(token, "[hidden]");
+  const detail = messages.join("; ");
+  return token === "" ? detail : detail.replaceAll(token, "[hidden]");
 }
 
 /** Reads Retry-After, which is either a number of seconds or a date. */
@@ -100,6 +101,7 @@ function connectionError(timedOut: boolean): Error {
   );
 }
 
+/** An empty token means anonymous access, which public projects allow. */
 async function requestOnce(url: string, token: string): Promise<Outcome> {
   const controller = new AbortController();
   const timer = setTimeout(() => {
@@ -108,7 +110,10 @@ async function requestOnce(url: string, token: string): Promise<Outcome> {
 
   try {
     const response = await fetch(url, {
-      headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+      headers: {
+        Accept: "application/json",
+        ...(token === "" ? {} : { Authorization: `Bearer ${token}` })
+      },
       signal: controller.signal
     });
     const text = await response.text();
@@ -133,9 +138,11 @@ async function requestText(url: string, token: string): Promise<string> {
   }
 }
 
-export function createGetJson(baseUrl: string, token: string): GetJson {
-  if (!/^[\x21-\x7e]+$/.test(token)) {
+/** Pass null as the token for anonymous reads of a public project. */
+export function createGetJson(baseUrl: string, token: string | null): GetJson {
+  if (token !== null && !/^[\x21-\x7e]+$/.test(token)) {
     throw new Error("Sonar token is empty or has invalid characters");
   }
-  return async (path, query) => parseJson(await requestText(buildUrl(baseUrl, path, query), token));
+  const bearer = token ?? "";
+  return async (path, query) => parseJson(await requestText(buildUrl(baseUrl, path, query), bearer));
 }

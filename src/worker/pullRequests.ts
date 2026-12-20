@@ -266,10 +266,19 @@ async function markReady(
   return { ok: true, pullRequest: after, change };
 }
 
+function parseListing(stdout: string): unknown {
+  try {
+    return JSON.parse(stdout);
+  } catch {
+    throw new PullRequestError("malformed_output", "gh did not return valid JSON");
+  }
+}
+
 async function ensureLabelExists(gh: GhClient): Promise<void> {
-  const names = parseNames(
-    await gh.json(["label", "list", "--search", needsHumanLabel, "--limit", "100", "--json", "name"])
-  );
+  // gh prints nothing at all, not "[]", when no label matches.
+  const listing = await gh.attempt(["label", "list", "--search", needsHumanLabel, "--limit", "100", "--json", "name"]);
+  if (listing.status !== "ok") throw new PullRequestError("gh_failed", failureText(listing));
+  const names = listing.stdout.trim() === "" ? [] : parseNames(parseListing(listing.stdout));
   if (names.some((name) => name.toLowerCase() === needsHumanLabel)) return;
   // A failure here shows up when the label is added.
   await gh.attempt([

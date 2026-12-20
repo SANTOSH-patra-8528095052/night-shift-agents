@@ -22,9 +22,6 @@
   "include": [
     "src/**/*.ts",
     "test/**/*.ts",
-    "quickstart.ts",
-    "tools.ts",
-    "skills.ts",
     "vitest.config.ts",
     "scripts/**/*.ts"
   ]

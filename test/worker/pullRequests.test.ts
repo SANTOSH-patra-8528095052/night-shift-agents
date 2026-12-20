@@ -35,7 +35,7 @@ const ghSource = `
   if (state.failOn === command) { console.error("HTTP 500"); process.exit(1); }
   if (command === "pr list") console.log(state.raw ?? JSON.stringify(state.prs));
   else if (command === "pr view") console.log(JSON.stringify(pr));
-  else if (command === "label list") console.log(JSON.stringify(state.labels));
+  else if (command === "label list") { if (!state.silentLabels) console.log(JSON.stringify(state.labels)); }
   else if (command === "label create") { state.labels.push({ name: args[2] }); save(); }
   else if (command === "pr ready") { pr.isDraft = false; save(); }
   else if (command === "pr edit") {
@@ -149,6 +149,11 @@ describe("updating pull requests", { timeout: 30_000 }, () => {
     expect(await api.addNeedsHumanLabel(7)).toMatchObject({ ok: true });
     expect(count(gh, "pr edit")).toBe(1);
     expect(count(gh, "label create")).toBe(1);
+  });
+
+  it("creates the label when gh prints nothing for an empty label list", async () => {
+    const { api } = await setup({ prs: [openDraft], silentLabels: true });
+    expect(await api.addNeedsHumanLabel(7)).toMatchObject({ ok: true, pullRequest: { labels: ["needs-human"] } });
   });
 
   it("changes only open pull requests from issue branches", async () => {
