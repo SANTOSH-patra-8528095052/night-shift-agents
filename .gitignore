@@ -11,3 +11,6 @@ runs/*
 # Night logs are evidence: commit runs/YYYY-MM-DD/, nothing else.
 !runs/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/
 runs/**/*.tmp
+# Local state and the worker's clone of the target repository.
+state/
+work/

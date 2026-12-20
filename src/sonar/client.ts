@@ -1,6 +1,13 @@
 import { createGetJson, SonarHttpError } from "./http.js";
 import type { GetJson } from "./http.js";
-import { parseGateStatus, parseIssue, parseIssuePage, parseVerification } from "./parse.js";
+import {
+  parseGateStatus,
+  parseIssue,
+  parseIssuePage,
+  parsePullRequestAnalysis,
+  parseRuleName,
+  parseVerification
+} from "./parse.js";
 
 export interface SonarImpact {
   readonly softwareQuality: string;
@@ -27,6 +34,12 @@ export type GateTarget =
 
 export type IssueVerification = 'resolved' | 'open' | 'unknown';
 
+/** The latest analysis of a pull request: which commit was analysed and what the gate said. */
+export interface PullRequestAnalysis {
+  readonly commitSha: string;
+  readonly gate: GateStatus;
+}
+
 export interface SonarClient {
   fetchOpenIssues(projectKey: string, branch?: string): Promise<SonarIssue[]>;
   /** 'pending' includes a target Sonar does not know yet, so callers must limit their polling. */
@@ -36,6 +49,9 @@ export interface SonarClient {
    * pull request fixes an issue, so a fixed issue stays 'open' until the merge is analysed.
    */
   verifyIssue(issueKey: string): Promise<IssueVerification>;
+  /** Null until Sonar has analysed the pull request. */
+  getPullRequestAnalysis(projectKey: string, pullRequest: number): Promise<PullRequestAnalysis | null>;
+  getRuleName(organization: string, ruleId: string): Promise<string>;
 }
 
 const ISSUE_SEARCH_PATH = "/api/issues/search";
@@ -106,11 +122,18 @@ async function verifyIssue(getJson: GetJson, issueKey: string): Promise<IssueVer
   return parseVerification(body, issueKey);
 }
 
-export function createSonarClient(baseUrl: string, token: string): SonarClient {
+export function createSonarClient(baseUrl: string, token: string | null): SonarClient {
   const getJson = createGetJson(baseUrl, token);
   return {
     fetchOpenIssues: (projectKey, branch) => fetchOpenIssues(getJson, projectKey, branch),
     getGateStatus: (projectKey, target) => getGateStatus(getJson, projectKey, target),
-    verifyIssue: (issueKey) => verifyIssue(getJson, issueKey)
+    verifyIssue: (issueKey) => verifyIssue(getJson, issueKey),
+    getPullRequestAnalysis: async (projectKey, pullRequest): Promise<PullRequestAnalysis | null> => {
+      checkTarget({ pullRequest });
+      const body = await getJson("/api/project_pull_requests/list", { project: projectKey });
+      return parsePullRequestAnalysis(body, pullRequest);
+    },
+    getRuleName: async (organization, ruleId) =>
+      parseRuleName(await getJson("/api/rules/show", { organization, key: ruleId }))
   };
 }

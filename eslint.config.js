@@ -32,7 +32,7 @@ export default tseslint.config(
     }
   },
   {
-    files: ["quickstart.ts", "scripts/check-scaffold.ts"],
+    files: ["quickstart.ts", "scripts/check-scaffold.ts", "scripts/plug-test.ts"],
     rules: {
       "no-console": "off"
     }

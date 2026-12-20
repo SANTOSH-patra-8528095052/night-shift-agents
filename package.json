@@ -6,16 +6,17 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "start": "tsx quickstart.ts",
+    "night": "tsx src/cli.ts run",
+    "report": "tsx src/cli.ts report",
     "typecheck": "tsc --noEmit",
     "validate": "omega validate --spec omega.agent.json --json",
     "workflow": "omega workflow run omega.workflow.json --input \"hello\" --json",
     "framework": "omega framework check .omega/framework/*/omega.framework.json --json",
     "check:scaffold": "tsx scripts/check-scaffold.ts",
     "prepack": "npm run check:scaffold",
-    "lint": "eslint . --ignore-pattern scripts/plug-test.mjs",
+    "lint": "eslint .",
     "test": "vitest run --coverage",
-    "plug-test": "node scripts/plug-test.mjs",
+    "plug-test": "tsx scripts/plug-test.ts",
     "verify": "npm run typecheck && npm run lint && npm run test && npm run plug-test"
   },
   "dependencies": {

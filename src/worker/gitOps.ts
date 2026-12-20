@@ -77,6 +77,10 @@ export interface GitOps {
     filePath: string
   ): Promise<GitResult<{ readonly branch: string; readonly commitSha: string; readonly pushed: boolean }>>;
   discardAttempt(issueKey: string): Promise<GitResult<{ readonly branch: string }>>;
+  /** Puts the clone on an up to date main branch, ready for planning. */
+  syncMain(): Promise<GitResult<{ readonly headSha: string }>>;
+  /** Says what the uncommitted change to the file does, taken from its diff. */
+  describeDiff(filePath: string): Promise<GitResult<{ readonly summary: string }>>;
 }
 
 class GitOperationError extends Error {
@@ -395,6 +399,43 @@ async function discardAttempt(
   return { ok: true, branch, change: oneLine(`Discarded the local attempt on ${branch}.`) };
 }
 
+async function syncMain(git: GitClient): Promise<GitResult<{ readonly headSha: string }>> {
+  const { main, remoteMain } = git.settings;
+  await cleanLeftovers(git);
+  await fetchBranch(git, main);
+  await git.output(["checkout", "--quiet", "--no-track", "-B", main, remoteMain]);
+  const change = oneLine(`Updated ${main} from the remote.`);
+  return { ok: true, headSha: await headSha(git), change };
+}
+
+function quoteLines(lines: readonly string[]): string {
+  const shown = lines.map((line) => line.trim()).filter((line) => line !== "");
+  return shown.length === 0 ? "blank lines" : `"${shown.join(" | ")}"`;
+}
+
+/** Turns a zero-context diff into one sentence about the removed and added lines. */
+export function summarizeDiff(filePath: string, diff: string): string {
+  const lines = diff.split("\n");
+  const body = lines.slice(lines.findIndex((line) => line.startsWith("@@")));
+  const pick = (sign: string): string[] => body.filter((line) => line.startsWith(sign)).map((line) => line.slice(1));
+  const removed = pick("-");
+  const added = pick("+");
+  const count = (items: readonly string[]): string => `${String(items.length)} line${items.length === 1 ? "" : "s"}`;
+  const parts = [
+    ...(removed.length > 0 ? [`removed ${count(removed)} ${quoteLines(removed)}`] : []),
+    ...(added.length > 0 ? [`added ${count(added)} ${quoteLines(added)}`] : [])
+  ];
+  return oneLine(redactSecrets(`${shortPath(filePath)}: ${parts.join("; ")}`));
+}
+
+async function describeDiff(git: GitClient, filePath: string): Promise<GitResult<{ readonly summary: string }>> {
+  const target = requireTarget(git, filePath);
+  const diff = await git.output(["diff", "--unified=0", "--no-color", "--no-ext-diff", "HEAD", "--", target]);
+  if (diff === "") throw new GitOperationError("no_change", "The target file did not change");
+  const summary = summarizeDiff(target, diff);
+  return { ok: true, summary, change: summary };
+}
+
 function toFailure(error: unknown): GitFailure {
   if (!(error instanceof GitOperationError)) throw error;
   return {
@@ -434,6 +475,8 @@ export function createGitOps(config: GitConfig): GitOps {
       }),
     commitTarget: (target) => guarded(() => commitTarget(git, target)),
     pushBranch: (issueKey, filePath) => guarded(() => pushBranch(git, issueKey, filePath)),
-    discardAttempt: (issueKey) => guarded(() => discardAttempt(git, issueKey))
+    discardAttempt: (issueKey) => guarded(() => discardAttempt(git, issueKey)),
+    syncMain: () => guarded(() => syncMain(git)),
+    describeDiff: (filePath) => guarded(() => describeDiff(git, filePath))
   };
 }

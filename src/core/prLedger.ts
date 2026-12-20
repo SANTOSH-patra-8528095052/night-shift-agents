@@ -31,6 +31,8 @@ export interface PrLedger {
    * may exist. Only when it does not may it be created, under the same reservation.
    */
   unresolved(): readonly PrRecord[];
+  /** Every reservation ever made, oldest first. */
+  all(): readonly PrRecord[];
 }
 
 export function prBranch(issueKey: string): string {
@@ -79,7 +81,8 @@ export async function openPrLedger(filePath: string): Promise<PrLedger> {
         await save(records.map((r) => (r === record ? updated : r)));
       }),
 
-    unresolved: () => records.filter((r) => r.prUrl === null)
+    unresolved: () => records.filter((r) => r.prUrl === null),
+    all: () => records
   };
 }
 
