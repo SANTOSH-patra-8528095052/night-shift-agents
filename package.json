@@ -13,9 +13,10 @@
     "framework": "omega framework check .omega/framework/*/omega.framework.json --json",
     "check:scaffold": "tsx scripts/check-scaffold.ts",
     "prepack": "npm run check:scaffold",
-    "lint": "eslint .",
+    "lint": "eslint . --ignore-pattern scripts/plug-test.mjs",
     "test": "vitest run --coverage",
-    "verify": "npm run typecheck && npm run lint && npm run test"
+    "plug-test": "node scripts/plug-test.mjs",
+    "verify": "npm run typecheck && npm run lint && npm run test && npm run plug-test"
   },
   "dependencies": {
     "@future-agi/omega-core": "1.5.0"
