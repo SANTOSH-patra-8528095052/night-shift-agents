@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatStepId, validateEvent } from "../../src/core/events.js";
+import { CODE_CHANGING_ACTIONS, formatStepId, validateEvent } from "../../src/core/events.js";
 
 const baseEvent = {
   stepId: "S-01",
@@ -27,6 +27,60 @@ describe("formatStepId", () => {
     expect(() => formatStepId(0)).toThrow(RangeError);
     expect(() => formatStepId(-1)).toThrow(RangeError);
   });
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, 1.5])("rejects %s", (n) => {
+    expect(() => formatStepId(n)).toThrow(RangeError);
+  });
+});
+
+describe("validateEvent formats", () => {
+  it.each(["banana", "", "S-1", "S-00", "S-001", "S-1.5", "s-01", "S-01 "])(
+    "rejects step id '%s'",
+    (stepId) => {
+      expect(() => validateEvent({ ...baseEvent, stepId })).toThrowError(/stepId/);
+    }
+  );
+
+  it.each(["S-01", "S-10", "S-123"])("accepts step id '%s'", (stepId) => {
+    expect(validateEvent({ ...baseEvent, stepId }).stepId).toBe(stepId);
+  });
+
+  it.each(["nonsense", "", "2026-01-02", "2026-02-30T00:00:00.000Z", "2026-01-02T00:00:00.000"])(
+    "rejects timestamp '%s'",
+    (ts) => {
+      expect(() => validateEvent({ ...baseEvent, ts })).toThrowError(/ts/);
+    }
+  );
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+    "rejects %s as a token count or cost",
+    (n) => {
+      expect(() => validateEvent({ ...baseEvent, tokens: n })).toThrowError(/tokens/);
+      expect(() => validateEvent({ ...baseEvent, costUsd: n })).toThrowError(/costUsd/);
+    }
+  );
+});
+
+describe("validateEvent code-changing actions", () => {
+  it.each([...CODE_CHANGING_ACTIONS])("'%s' needs a change, alone or with an object", (verb) => {
+    for (const action of [verb, `${verb} file`, `${verb.toUpperCase()} file`]) {
+      expect(() => validateEvent({ ...baseEvent, action })).toThrowError(/change description/i);
+      const described = { ...baseEvent, action, change: "removed an unused import" };
+      expect(validateEvent(described)).toBe(described);
+    }
+  });
+
+  it("covers 'edit file'", () => {
+    expect(() => validateEvent({ ...baseEvent, action: "edit file" })).toThrowError(/change/);
+  });
+
+  it.each(["dispatch job", "prefix branch", "enter patched"])(
+    "'%s' does not need a change",
+    (action) => {
+      const event = { ...baseEvent, action };
+      expect(validateEvent(event)).toBe(event);
+    }
+  );
 });
 
 describe("validateEvent basics", () => {

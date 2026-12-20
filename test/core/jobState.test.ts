@@ -1,18 +1,23 @@
 import { expect, it } from "vitest";
 
 import {
+  isInFlight,
   isTerminal,
+  stateAfterFailure,
   transition,
-  type Bucket,
   type Job,
-  type JobState
+  type JobState,
+  type StrikeLimit,
+  type TransitionOptions
 } from "../../src/core/jobState.js";
 
-function makeJob(state: JobState, attempts: number): Job {
-  const job: Job = {
+const PR_URL = "https://example.test/pr/1";
+
+function makeJob(state: JobState, attempts: number, overrides?: Partial<Job>): Job {
+  return Object.freeze({
     issueKey: "ISSUE-1",
     ruleId: "rule-1",
-    bucket: "AUTO" satisfies Bucket,
+    bucket: "AUTO",
     filePath: "src/index.ts",
     state,
     attempts,
@@ -20,142 +25,197 @@ function makeJob(state: JobState, attempts: number): Job {
     branch: null,
     commitSha: null,
     prUrl: null,
-    costUsd: 0.1
-  };
-
-  return Object.freeze(job);
+    costUsd: 0.1,
+    ...overrides
+  });
 }
 
-const nonTerminal: JobState[] = [
-  "queued",
+/** In-flight states before the PR is ready for review: the only ones that can fail. */
+const working: readonly JobState[] = [
   "claimed",
   "patched",
   "tests_passed",
   "gate_pending",
-  "gate_passed",
-  "verified",
-  "pr_opened"
+  "gate_passed"
 ];
+const forward: readonly JobState[] = ["queued", ...working, "pr_opened", "verified", "done"];
+const final: readonly JobState[] = ["done", "quarantined"];
+const all: readonly JobState[] = [...forward, "quarantined", "deferred"];
 
-const terminal: JobState[] = ["done", "quarantined", "deferred"];
-
-function expectOk(from: JobState, to: JobState, attempts: number): void {
-  const job = makeJob(from, attempts);
-  const result = transition(job, to);
-
-  expect(result.ok).toBe(true);
-  if (result.ok) {
-    expect(result.job).not.toBe(job);
-    expect(result.job.state).toBe(to);
-    expect(Object.isFrozen(result.job)).toBe(true);
-  }
-
-  expect(job.state).toBe(from);
-}
-
-function expectIllegal(from: JobState, to: JobState, attempts: number): void {
-  const job = makeJob(from, attempts);
-  const result = transition(job, to);
-
-  expect(result.ok).toBe(false);
+function moved(job: Job, to: JobState, options?: TransitionOptions): Job {
+  const result = transition(job, to, options);
   if (!result.ok) {
-    expect(result.reason).toContain(from);
-    expect(result.reason).toContain(to);
+    throw new Error(result.reason);
   }
-
-  expect(job.state).toBe(from);
+  return result.job;
 }
 
-it("isTerminal identifies terminal states", () => {
-  for (const s of nonTerminal) {
-    expect(isTerminal(s)).toBe(false);
+function refusal(job: Job, to: JobState, options?: TransitionOptions): string {
+  const result = transition(job, to, options);
+  if (result.ok) {
+    throw new Error(`expected ${job.state} -> ${to} to be refused`);
   }
-  for (const s of terminal) {
-    expect(isTerminal(s)).toBe(true);
+  return result.reason;
+}
+
+it("isTerminal and isInFlight split the states", () => {
+  expect(all.filter((s) => isTerminal(s))).toStrictEqual(["done", "quarantined", "deferred"]);
+  expect(all.filter((s) => isInFlight(s))).toStrictEqual([...working, "verified"]);
+});
+
+it("allows exactly the transitions in the table", () => {
+  const table: Readonly<Record<JobState, readonly JobState[]>> = {
+    queued: ["claimed", "quarantined", "deferred"],
+    claimed: ["queued", "patched", "quarantined", "deferred"],
+    patched: ["queued", "tests_passed", "quarantined", "deferred"],
+    tests_passed: ["queued", "gate_pending", "quarantined", "deferred"],
+    gate_pending: ["queued", "gate_passed", "quarantined", "deferred"],
+    gate_passed: ["queued", "pr_opened", "quarantined", "deferred"],
+    pr_opened: ["verified"],
+    verified: ["done"],
+    done: [],
+    quarantined: [],
+    deferred: ["queued"]
+  };
+
+  for (const from of all) {
+    // No strikes allows a requeue, two strikes a quarantine.
+    const reachable = all.filter((to) =>
+      [0, 2].some(
+        (n) => transition(makeJob(from, n, { prUrl: PR_URL }), to, { failureReason: "x" }).ok
+      )
+    );
+    expect([from, reachable]).toStrictEqual([from, table[from]]);
   }
 });
 
-it("each of the eight legal forward transitions succeeds", () => {
-  const forwardPairs: Array<readonly [JobState, JobState]> = [
-    ["queued", "claimed"],
-    ["claimed", "patched"],
-    ["patched", "tests_passed"],
-    ["tests_passed", "gate_pending"],
-    ["gate_pending", "gate_passed"],
-    ["gate_passed", "verified"],
-    ["verified", "pr_opened"],
-    ["pr_opened", "done"]
-  ];
+it("each legal forward transition succeeds and leaves the input alone", () => {
+  for (const [i, from] of forward.slice(0, -1).entries()) {
+    const to = forward[i + 1] ?? from;
+    const job = makeJob(from, 0, { prUrl: PR_URL });
+    const next = moved(job, to);
 
-  for (const [from, to] of forwardPairs) {
-    expectOk(from, to, 0);
+    expect(next).toStrictEqual({ ...job, state: to });
+    expect(Object.isFrozen(next)).toBe(true);
+    expect(job.state).toBe(from);
   }
 });
 
-it("deferred is reachable from every non-terminal state", () => {
-  for (const from of nonTerminal) {
-    expectOk(from, "deferred", 0);
-  }
+it("pr_opened, verified and done are refused without a PR URL", () => {
+  expect(refusal(makeJob("gate_passed", 0), "pr_opened")).toContain("prUrl");
+  expect(refusal(makeJob("pr_opened", 0), "verified")).toContain("prUrl");
+  expect(refusal(makeJob("verified", 0), "done")).toContain("prUrl");
 });
 
-it("quarantined is rejected at attempts 0 and 1, and accepted at 2", () => {
-  for (const from of nonTerminal) {
-    for (const attempts of [0, 1]) {
-      const job = makeJob(from, attempts);
-      const result = transition(job, "quarantined");
-
-      expect(result.ok).toBe(false);
-      if (!result.ok) {
-        expect(result.reason).toContain(from);
-        expect(result.reason).toContain("quarantined");
-        expect(result.reason.toLowerCase()).toContain("two");
+it("a job whose PR is ready is never deferred, requeued or quarantined", () => {
+  for (const from of ["pr_opened", "verified"] as const) {
+    for (const to of ["deferred", "queued", "quarantined"] as const) {
+      for (const attempts of [0, 1, 3]) {
+        const job = makeJob(from, attempts, { prUrl: PR_URL });
+        expect(refusal(job, to, { failureReason: "x" })).toContain(`${from} -> ${to}`);
       }
-
-      expect(job.state).toBe(from);
-    }
-
-    expectOk(from, "quarantined", 2);
-  }
-});
-
-it("no transition out of done, quarantined, or deferred", () => {
-  const toValues: JobState[] = [
-    "queued",
-    "claimed",
-    "patched",
-    "tests_passed",
-    "gate_pending",
-    "gate_passed",
-    "verified",
-    "pr_opened",
-    "done",
-    "quarantined",
-    "deferred"
-  ];
-
-  for (const from of terminal) {
-    for (const to of toValues) {
-      expectIllegal(from, to, 999);
     }
   }
 });
 
-it("a table-driven set of illegal pairs is rejected (with both state names in the reason)", () => {
-  const illegal: Array<{ from: JobState; to: JobState; attempts: number }> = [
-    { from: "queued", to: "gate_passed", attempts: 0 },
-    { from: "queued", to: "patched", attempts: 0 },
-    { from: "claimed", to: "queued", attempts: 0 },
-    { from: "patched", to: "gate_pending", attempts: 0 },
-    { from: "tests_passed", to: "verified", attempts: 0 },
-    { from: "gate_pending", to: "verified", attempts: 0 },
-    { from: "gate_passed", to: "pr_opened", attempts: 0 },
-    { from: "verified", to: "done", attempts: 0 },
-    { from: "pr_opened", to: "gate_pending", attempts: 0 },
-    { from: "queued", to: "done", attempts: 0 },
-    { from: "queued", to: "quarantined", attempts: 1 }
+it("deferred is reachable from queued and every working state, without a strike", () => {
+  for (const from of ["queued", ...working] as const) {
+    expect(moved(makeJob(from, 1), "deferred")).toMatchObject({ state: "deferred", attempts: 1 });
+  }
+});
+
+it("deferred returns to queued without a strike, and goes nowhere else", () => {
+  expect(moved(makeJob("deferred", 1), "queued")).toMatchObject({ state: "queued", attempts: 1 });
+
+  for (const to of all.filter((s) => s !== "queued")) {
+    expect(refusal(makeJob("deferred", 5), to, { failureReason: "x" })).toContain(
+      `deferred -> ${to}`
+    );
+  }
+});
+
+it("a failed in-flight job returns to queued with one more attempt and the reason", () => {
+  for (const from of working) {
+    const next = moved(makeJob(from, 0), "queued", { failureReason: "tests failed" });
+    expect(next).toMatchObject({
+      state: "queued",
+      attempts: 1,
+      lastFailureReason: "tests failed"
+    });
+  }
+});
+
+it("a failure without a fresh reason is refused", () => {
+  const job = makeJob("patched", 0, { lastFailureReason: "an older failure" });
+  for (const options of [{}, { failureReason: null }, { failureReason: "  " }]) {
+    expect(refusal(job, "queued", options)).toContain("failure reason");
+    expect(refusal({ ...job, attempts: 1 }, "quarantined", options)).toContain("failure reason");
+  }
+});
+
+it.each<[StrikeLimit | undefined, number]>([
+  [undefined, 2],
+  [1, 1],
+  [2, 2],
+  [3, 3]
+])("strike limit %s quarantines on failure number %i", (strikeLimit, failures) => {
+  const options: TransitionOptions = {
+    failureReason: "gate failed",
+    ...(strikeLimit === undefined ? {} : { strikeLimit })
+  };
+
+  for (let attempts = 0; attempts < failures - 1; attempts++) {
+    const job = makeJob("gate_pending", attempts);
+    expect(stateAfterFailure(job, strikeLimit)).toBe("queued");
+    expect(moved(job, "queued", options).attempts).toBe(attempts + 1);
+    expect(refusal(job, "quarantined", options)).toContain("strike limit");
+  }
+
+  const last = makeJob("gate_pending", failures - 1);
+  expect(stateAfterFailure(last, strikeLimit)).toBe("quarantined");
+  expect(refusal(last, "queued", options)).toContain("strike limit");
+  expect(moved(last, "quarantined", options)).toMatchObject({
+    state: "quarantined",
+    attempts: failures,
+    lastFailureReason: "gate failed"
+  });
+});
+
+it("a queued job is quarantined only on strikes it already has", () => {
+  const struck = makeJob("queued", 1, { lastFailureReason: "tests failed" });
+
+  expect(refusal(struck, "quarantined")).toContain("strike limit");
+  expect(moved(struck, "quarantined", { strikeLimit: 1 })).toMatchObject({
+    state: "quarantined",
+    attempts: 1,
+    lastFailureReason: "tests failed"
+  });
+});
+
+it("nothing leaves done or quarantined", () => {
+  for (const from of final) {
+    for (const to of all) {
+      const reason = refusal(makeJob(from, 9, { prUrl: PR_URL }), to, { failureReason: "x" });
+      expect(reason).toContain(`${from} -> ${to}`);
+    }
+  }
+});
+
+it("skipping or reversing a step is refused and names both states", () => {
+  const illegal: ReadonlyArray<readonly [JobState, JobState]> = [
+    ["queued", "queued"],
+    ["queued", "patched"],
+    ["queued", "done"],
+    ["patched", "gate_pending"],
+    ["gate_pending", "verified"],
+    ["gate_passed", "verified"],
+    ["pr_opened", "done"],
+    ["pr_opened", "gate_pending"],
+    ["verified", "pr_opened"]
   ];
 
-  for (const pair of illegal) {
-    expectIllegal(pair.from, pair.to, pair.attempts);
+  for (const [from, to] of illegal) {
+    const reason = refusal(makeJob(from, 0, { prUrl: PR_URL }), to, { failureReason: "x" });
+    expect(reason).toContain(`${from} -> ${to}`);
   }
 });
