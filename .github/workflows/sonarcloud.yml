@@ -37,5 +37,5 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
           args: >-
-            -Dsonar.organization=SANTOSH-patra-8528095052
+            -Dsonar.organization=santosh-patra-8528095052
             -Dsonar.projectKey=SANTOSH-patra-8528095052_night-shift-agents
