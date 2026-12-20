@@ -1,23 +1,36 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it } from "vitest";
 
+import os from "node:os";
 import path from "node:path";
 import { promises as fs } from "node:fs";
 
 import { formatStepId, type AgentEvent } from "../../src/core/events.js";
 import { openEventLog } from "../../src/core/eventLog.js";
 
+let dir = "";
+let file = "";
+
+beforeEach(async () => {
+  dir = await fs.mkdtemp(path.join(os.tmpdir(), "night-shift-event-log-"));
+  file = path.join(dir, "events.jsonl");
+});
+
+afterEach(async () => {
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
 function makeEvent(step: number, overrides?: Partial<AgentEvent>): AgentEvent {
   const base: AgentEvent = {
     stepId: formatStepId(step),
-    ts: new Date("2026-01-02T03:04:05.000Z").toISOString(),
+    ts: "2026-01-02T03:04:05.000Z",
     agent: "planner",
     action: "approve",
     result: "ok",
     issueKey: "ISSUE-1",
     ruleId: "rule-1",
     gateVerdict: "passed",
-    commitSha: "abc123",
-    prUrl: "https://example.test/pr/1",
+    commitSha: null,
+    prUrl: null,
     tokens: 10,
     costUsd: 0.1,
     change: null
@@ -26,118 +39,109 @@ function makeEvent(step: number, overrides?: Partial<AgentEvent>): AgentEvent {
   return { ...base, ...overrides };
 }
 
-async function withTempDir(testFn: (dir: string) => Promise<void>): Promise<void> {
-  const dir = path.join(
-    process.cwd(),
-    "runs",
-    `night-shift-event-log-${String(Date.now())}-${Math.random().toString(16).slice(2)}`
-  );
-  await fs.mkdir(dir, { recursive: true });
-  try {
-    await testFn(dir);
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+function toLine(event: AgentEvent): string {
+  return JSON.stringify(event) + "\n";
+}
+
+it("append three events, then read returns them in order with skippedLines 0", async () => {
+  const log = openEventLog(dir);
+  const events = [makeEvent(1), makeEvent(2), makeEvent(3)];
+  for (const event of events) {
+    await log.append(event);
   }
-}
 
-async function caseAppendThreeEvents(dir: string): Promise<void> {
-  const log = openEventLog(dir);
+  expect(await log.read()).toStrictEqual({ events, skippedLines: 0 });
+});
 
-  const e1 = makeEvent(1);
-  const e2 = makeEvent(2);
-  const e3 = makeEvent(3);
+it("a truncated last line is skipped and the complete earlier events are kept", async () => {
+  const complete = [makeEvent(1), makeEvent(2)];
+  await fs.writeFile(file, complete.map(toLine).join("") + '{"stepId":"S-03"', "utf8");
 
-  await log.append(e1);
-  await log.append(e2);
-  await log.append(e3);
+  expect(await openEventLog(dir).read()).toStrictEqual({ events: complete, skippedLines: 1 });
+});
 
-  const result = await log.read();
-  expect(result.skippedLines).toBe(0);
-  expect(result.events).toStrictEqual([e1, e2, e3]);
-}
-
-async function caseReadTruncatedJsonl(dir: string): Promise<void> {
-  const file = path.join(dir, "events.jsonl");
-
-  const e1 = makeEvent(1);
-  const e2 = makeEvent(2);
-
-  const content =
-    JSON.stringify(e1) +
-    "\n" +
-    JSON.stringify(e2) +
-    "\n" +
-    '{"stepId":"S-03"';
-
-  await fs.writeFile(file, content, "utf8");
+it("appends after a torn last line are not lost", async () => {
+  await fs.writeFile(file, toLine(makeEvent(1)) + '{"stepId":"S-02","ts"', "utf8");
 
   const log = openEventLog(dir);
-  const result = await log.read();
+  await log.append(makeEvent(3));
+  await log.append(makeEvent(4));
 
+  const result = await log.read();
+  expect(result.events.map((e) => e.stepId)).toStrictEqual(["S-01", "S-03", "S-04"]);
   expect(result.skippedLines).toBe(1);
-  expect(result.events).toStrictEqual([e1, e2]);
-}
+});
 
-async function caseAppendInvalidEventNoWrite(dir: string): Promise<void> {
+it("a complete last line that only lacks its newline is kept", async () => {
+  await fs.writeFile(file, JSON.stringify(makeEvent(1)), "utf8");
+
   const log = openEventLog(dir);
-  const file = path.join(dir, "events.jsonl");
+  await log.append(makeEvent(2));
 
-  const before = await fs.readFile(file, "utf8").catch(() => undefined);
+  expect(await log.read()).toStrictEqual({
+    events: [makeEvent(1), makeEvent(2)],
+    skippedLines: 0
+  });
+});
 
-  const invalid = makeEvent(1, { action: "patch file" });
-
-  await expect(log.append(invalid)).rejects.toThrow();
-
-  const after = await fs.readFile(file, "utf8").catch(() => undefined);
-  expect(after).toBe(before);
-}
-
-async function caseTwoAppendsExactlyTwoLines(dir: string): Promise<void> {
+it("nextStepId starts at S-01 and never hands out the same id twice", async () => {
   const log = openEventLog(dir);
-  const file = path.join(dir, "events.jsonl");
 
-  const e1 = makeEvent(1);
-  const e2 = makeEvent(2, { agent: "worker" });
+  const ids = await Promise.all([log.nextStepId(), log.nextStepId(), log.nextStepId()]);
 
-  await log.append(e1);
-  await log.append(e2);
+  expect(ids).toStrictEqual(["S-01", "S-02", "S-03"]);
+});
 
-  const raw = await fs.readFile(file, "utf8");
-  const lines = raw.split("\n").filter((l) => l.length > 0);
+it("nextStepId continues after a restart", async () => {
+  const first = openEventLog(dir);
+  await first.append(makeEvent(9));
+  await first.append(makeEvent(10));
 
-  expect(lines).toHaveLength(2);
-  expect(lines[0]).toBe(JSON.stringify(e1));
-  expect(lines[1]).toBe(JSON.stringify(e2));
-}
+  expect(await openEventLog(dir).nextStepId()).toBe("S-11");
+});
 
-describe("eventLog", () => {
-  it("append three events, then read returns them in order with skippedLines 0", async () => {
-    await withTempDir(caseAppendThreeEvents);
-  });
+it("nextStepId does not reuse the id on a torn line", async () => {
+  await fs.writeFile(file, toLine(makeEvent(1)) + '{"stepId":"S-02","ts"', "utf8");
 
-  it("read a file whose last line is truncated mid-JSON; return the complete earlier events and skippedLines 1", async () => {
-    await withTempDir(caseReadTruncatedJsonl);
-  });
+  expect(await openEventLog(dir).nextStepId()).toBe("S-03");
+});
 
-  it("read on a missing directory returns empty and does not throw", async () => {
-    const dir = path.join(
-      process.cwd(),
-      "runs",
-      `night-shift-event-log-missing-${String(Date.now())}-${Math.random().toString(16).slice(2)}`
-    );
+it("append rejects a step id that is already in the log, also after a restart", async () => {
+  await openEventLog(dir).append(makeEvent(1));
+  const before = await fs.readFile(file, "utf8");
 
-    const log = openEventLog(dir);
-    const result = await log.read();
+  await expect(openEventLog(dir).append(makeEvent(1))).rejects.toThrow(/S-01/);
+  expect(await fs.readFile(file, "utf8")).toBe(before);
+});
 
-    expect(result.skippedLines).toBe(0);
-    expect(result.events).toStrictEqual([]);
-  });
+it("overlapping appends each land on their own line, in call order", async () => {
+  const log = openEventLog(dir);
+  const events = Array.from({ length: 20 }, (_, i) => makeEvent(i + 1));
 
-  it("append rejects an invalid event before writing anything; the file remains unchanged", async () => {
-    await withTempDir(caseAppendInvalidEventNoWrite);
-  });
+  await Promise.all(events.map((event) => log.append(event)));
 
-  it("two appends awaited in sequence produce exactly two lines", async () => {
-    await withTempDir(caseTwoAppendsExactlyTwoLines);
-  });
+  expect(await log.read()).toStrictEqual({ events, skippedLines: 0 });
+});
+
+it("read on a missing directory returns empty and does not throw", async () => {
+  const log = openEventLog(path.join(dir, "missing"));
+
+  expect(await log.read()).toStrictEqual({ events: [], skippedLines: 0 });
+});
+
+it("append rejects an invalid event before writing anything", async () => {
+  const log = openEventLog(dir);
+
+  await expect(log.append(makeEvent(1, { action: "patch file" }))).rejects.toThrow(/change/);
+  expect(await fs.readdir(dir)).toStrictEqual([]);
+});
+
+it("two appends produce exactly two lines", async () => {
+  const log = openEventLog(dir);
+  await log.append(makeEvent(1));
+  await log.append(makeEvent(2, { agent: "worker" }));
+
+  expect(await fs.readFile(file, "utf8")).toBe(
+    toLine(makeEvent(1)) + toLine(makeEvent(2, { agent: "worker" }))
+  );
 });

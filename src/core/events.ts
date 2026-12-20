@@ -18,14 +18,30 @@ export interface AgentEvent {
   readonly change: string | null;
 }
 
+/**
+ * First words of actions that edit code. An action reads "<verb> <object>", such as
+ * "patch file". A successful step with one of these verbs must describe its change.
+ */
+export const CODE_CHANGING_ACTIONS: readonly string[] = [
+  'patch',
+  'edit',
+  'fix',
+  'refactor',
+  'rewrite'
+];
+
 export function formatStepId(n: number): string {
-  if (n < 1) {
-    throw new RangeError("stepId must be >= 1");
+  if (!Number.isSafeInteger(n) || n < 1) {
+    throw new RangeError("stepId must be a whole number >= 1");
   }
-  if (n < 10) {
-    return 'S-0' + String(n);
-  }
-  return 'S-' + String(n);
+  return 'S-' + String(n).padStart(2, '0');
+}
+
+/** The number in a step id, or null when the id is not one formatStepId would write. */
+export function parseStepId(stepId: string): number | null {
+  const n = Number(stepId.slice(2));
+  const wellFormed = Number.isSafeInteger(n) && n >= 1 && formatStepId(n) === stepId;
+  return wellFormed ? n : null;
 }
 
 export function validateEvent(value: unknown): AgentEvent {
@@ -34,8 +50,8 @@ export function validateEvent(value: unknown): AgentEvent {
 }
 
 function assertAgentEvent(value: unknown): asserts value is AgentEvent {
-  expectString('stepId', value);
-  expectString('ts', value);
+  expectStepId('stepId', value);
+  expectTimestamp('ts', value);
   expectAgent('agent', value);
   const action = expectString('action', value);
   const result = expectStepResult('result', value);
@@ -48,12 +64,32 @@ function assertAgentEvent(value: unknown): asserts value is AgentEvent {
   expectNullableNumber('costUsd', value);
   const change = expectNullableString('change', value);
 
-  if (result === 'ok' && change === null && (action.includes('patch') || action.includes('fix'))) {
+  if (result === 'ok' && change === null && changesCode(action)) {
     throw new Error('A code-modifying step needs a change description');
   }
 
   if (change !== null) {
     validateChangeString(change);
+  }
+}
+
+function changesCode(action: string): boolean {
+  const verb = action.trim().toLowerCase().split(/\s/, 1)[0] ?? '';
+  return CODE_CHANGING_ACTIONS.includes(verb);
+}
+
+function expectStepId(field: string, value: unknown): void {
+  if (parseStepId(expectString(field, value)) === null) {
+    throw new Error(`Invalid format for field: ${field}`);
+  }
+}
+
+/** Timestamps are UTC, exactly as Date.prototype.toISOString writes them. */
+function expectTimestamp(field: string, value: unknown): void {
+  const raw = expectString(field, value);
+  const time = Date.parse(raw);
+  if (Number.isNaN(time) || new Date(time).toISOString() !== raw) {
+    throw new Error(`Invalid format for field: ${field}`);
   }
 }
 
@@ -105,7 +141,7 @@ function expectNullableNumber(field: string, value: unknown): number | null {
   if (raw === null) {
     return null;
   }
-  if (typeof raw !== 'number') {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
     throw new Error(`Invalid type for field: ${field}`);
   }
   return raw;

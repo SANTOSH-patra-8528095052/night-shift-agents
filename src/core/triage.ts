@@ -19,9 +19,13 @@ export interface TriageDecision {
 }
 
 type TriageConfig = {
+  readonly safeTypes: readonly string[];
+  readonly safeImpacts: readonly string[];
   readonly securityTags: readonly string[];
   readonly unusedTags: readonly string[];
 };
+
+const CONFIG_KEYS: readonly string[] = ["safeTypes", "safeImpacts", "securityTags", "unusedTags"];
 
 const CONFIG_PATH = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -36,8 +40,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function validateStringArray(value: unknown, field: string): readonly string[] {
-  if (!Array.isArray(value)) {
-    throw new Error(`Invalid triage config: ${field} must be an array`);
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error(`Invalid triage config: ${field} must be a non-empty array`);
   }
   const out: string[] = [];
   for (const item of value) {
@@ -57,19 +61,14 @@ function loadTriageConfig(): TriageConfig {
     throw new Error("Invalid triage config: root must be an object");
   }
 
-  const keys = Object.keys(parsed);
-  keys.sort();
-  const expected = ["securityTags", "unusedTags"].sort();
-  if (keys.length !== expected.length) {
-    throw new Error("Invalid triage config: unexpected keys");
-  }
-  for (let i = 0; i < keys.length; i++) {
-    if (keys[i] !== expected[i]) {
-      throw new Error("Invalid triage config: unexpected keys");
-    }
+  const unexpected = Object.keys(parsed).filter((key) => !CONFIG_KEYS.includes(key));
+  if (unexpected.length > 0) {
+    throw new Error(`Invalid triage config: unexpected keys ${unexpected.join(", ")}`);
   }
 
   return {
+    safeTypes: validateStringArray(parsed.safeTypes, "safeTypes"),
+    safeImpacts: validateStringArray(parsed.safeImpacts, "safeImpacts"),
     securityTags: validateStringArray(parsed.securityTags, "securityTags"),
     unusedTags: validateStringArray(parsed.unusedTags, "unusedTags")
   };
@@ -77,34 +76,63 @@ function loadTriageConfig(): TriageConfig {
 
 const triageConfig: TriageConfig = loadTriageConfig();
 
-function globMatches(patternRaw: string, valueRaw: string): boolean {
-  const pattern = patternRaw.replace(/\\/g, "/");
-  const value = valueRaw.replace(/\\/g, "/");
-
-  const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-  const placeholder = "__DOUBLE_STAR__";
-  const withDouble = escaped.replace(/\*\*/g, placeholder);
-  const withSingle = withDouble.replace(/\*/g, "[^/]*");
-  const regexSource = "^" + withSingle.replace(new RegExp(placeholder, "g"), ".*") + "$";
-  const re = new RegExp(regexSource);
-  return re.test(value);
+function globTokenToRegex(token: string): string {
+  switch (token) {
+    case "**/":
+      return "(?:.*/)?";
+    case "**":
+      return ".*";
+    case "*":
+      return "[^/]*";
+    case "?":
+      return "[^/]";
+    default:
+      return `\\${token}`;
+  }
 }
 
-function matchesAnyTag(tags: readonly string[], allowed: readonly string[]): string | null {
-  for (const t of tags) {
-    if (allowed.includes(t)) return t;
-  }
-  return null;
+/**
+ * Matches without regard to case. As in .gitignore, a pattern with no slash is tested
+ * against each folder and file name, so "*auth*" catches "auth/x.ts" and "src/OAuth.ts".
+ */
+function globMatches(patternRaw: string, valueRaw: string): boolean {
+  const pattern = patternRaw.replaceAll("\\", "/");
+  const value = valueRaw.replaceAll("\\", "/");
+
+  const source = pattern.replace(/\*\*\/|\*\*|[*?.+^${}()|[\]]/g, globTokenToRegex);
+  const regex = new RegExp(`^${source}$`, "i");
+  const candidates = pattern.includes("/") ? [value] : value.split("/");
+  return candidates.some((candidate) => regex.test(candidate));
+}
+
+function matchesAnyTag(tags: readonly string[], patterns: readonly string[]): string | null {
+  return tags.find((tag) => patterns.some((pattern) => globMatches(pattern, tag))) ?? null;
+}
+
+function findUnsafeImpact(issue: SonarIssue): string | null {
+  const unsafe = issue.impacts.find(
+    (impact) => !triageConfig.safeImpacts.includes(impact.softwareQuality)
+  );
+  return unsafe?.softwareQuality ?? null;
 }
 
 function clause1(input: TriageInput): TriageDecision | null {
   const issue = input.issue;
 
-  if (issue.type === "VULNERABILITY") {
+  if (!triageConfig.safeTypes.includes(issue.type)) {
     return {
       bucket: "REFUSE",
       clause: 1,
-      reason: "Clause 1: issue type matched VULNERABILITY"
+      reason: "Clause 1: issue type is not on the safe list: " + issue.type
+    };
+  }
+
+  const unsafeImpact = findUnsafeImpact(issue);
+  if (unsafeImpact !== null) {
+    return {
+      bucket: "REFUSE",
+      clause: 1,
+      reason: "Clause 1: impact is not on the safe list: " + unsafeImpact
     };
   }
 
@@ -160,6 +188,7 @@ function clause4(input: TriageInput): TriageDecision | null {
 
 function clause5(input: TriageInput): TriageDecision | null {
   const issue = input.issue;
+  if (!Object.hasOwn(input.ruleOverrides, issue.rule)) return null;
   const overridden = input.ruleOverrides[issue.rule];
   if (overridden === undefined) return null;
 
@@ -180,11 +209,12 @@ export function triage(input: TriageInput): TriageDecision {
   const c3 = clause3(input);
   if (c3 !== null) return c3;
 
-  const c4 = clause4(input);
-  if (c4 !== null) return c4;
-
+  // An override corrects the generic rule, so clause 5 runs before clause 4.
   const c5 = clause5(input);
   if (c5 !== null) return c5;
+
+  const c4 = clause4(input);
+  if (c4 !== null) return c4;
 
   return {
     bucket: "PROPOSE",

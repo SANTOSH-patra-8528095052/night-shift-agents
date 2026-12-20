@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 
+import { triage as decide } from "../../src/core/triage.js";
 import type { SonarIssue } from "../../src/sonar/client.js";
 import type { TriageDecision, TriageInput } from "../../src/core/triage.js";
 
@@ -10,6 +11,7 @@ function makeIssue(overrides: Partial<SonarIssue>): SonarIssue {
     type: "BUG",
     severity: "MAJOR",
     tags: [],
+    impacts: [],
     component: "src/app.ts",
     line: 1,
     message: "msg",
@@ -66,6 +68,83 @@ async function loadTriagerForIoSpy(): Promise<{
     }
   };
 }
+
+/** An issue that reaches AUTO unless the overrides stop it. */
+function decideUnused(issue: Partial<SonarIssue>, rest: Partial<TriageInput> = {}): TriageDecision {
+  return decide({
+    issue: makeIssue({ type: "CODE_SMELL", tags: ["unused"], ...issue }),
+    hasCoverage: true,
+    sensitivePaths: [],
+    ruleOverrides: { "rule-1": "AUTO" },
+    ...rest
+  });
+}
+
+it("the unused baseline is AUTO", () => {
+  expect(decideUnused({}).bucket).toBe("AUTO");
+});
+
+it.each([
+  "security", "Security", "cwe", "CWE-79", "owasp-a3", "OWASP-top10-2021-a1", "cert",
+  "sans-top25-risky", "pcidss", "former-hotspot", "sql-injection"
+])("refuses the tag %s even with an AUTO override", (tag) => {
+  const decision = decideUnused({ tags: ["unused", tag] });
+  expect(decision.bucket).toBe("REFUSE");
+  expect(decision.clause).toBe(1);
+  expect(decision.reason).toContain(tag);
+});
+
+it.each(["VULNERABILITY", "SECURITY_HOTSPOT", "UNKNOWN"] as const)("refuses type %s", (type) => {
+  const decision = decideUnused({ type });
+  expect(decision.bucket).toBe("REFUSE");
+  expect(decision.reason).toContain(type);
+});
+
+it.each(["SECURITY", "security", "SOMETHING_NEW"])("refuses a %s impact among others", (quality) => {
+  const impacts = [
+    { softwareQuality: "MAINTAINABILITY", severity: "LOW" },
+    { softwareQuality: quality, severity: "LOW" }
+  ];
+  const decision = decideUnused({ impacts });
+  expect(decision.bucket).toBe("REFUSE");
+  expect(decision.clause).toBe(1);
+});
+
+it.each([
+  ["**/auth/**", "auth/login.ts"],
+  ["**/auth/**", "src/Auth/login.ts"],
+  ["*auth*", "src/auth.ts"],
+  ["*auth*", "src/myAuth/deep/file.ts"],
+  ["src/*.ts", "src\\app.ts"],
+  ["a?.ts", "lib/ab.ts"]
+])("sensitive pattern %s catches %s despite an AUTO override", (pattern, component) => {
+  const decision = decideUnused({ component }, { sensitivePaths: [pattern] });
+  expect(decision.bucket).toBe("REFUSE");
+  expect(decision.clause).toBe(2);
+});
+
+it.each([
+  ["**/auth/**", "src/author/x.ts"],
+  ["src/*.ts", "src/deep/app.ts"],
+  ["a.ts", "src/abts"]
+])("sensitive pattern %s leaves %s alone", (pattern, component) => {
+  expect(decideUnused({ component }, { sensitivePaths: [pattern] }).bucket).toBe("AUTO");
+});
+
+it("an uncovered file stays REFUSE with an AUTO override", () => {
+  expect(decideUnused({}, { hasCoverage: false }).clause).toBe(3);
+});
+
+it.each(["REFUSE", "PROPOSE"] as const)("a %s override beats the unused tag", (bucket) => {
+  const decision = decideUnused({}, { ruleOverrides: { "rule-1": bucket } });
+  expect(decision.bucket).toBe(bucket);
+  expect(decision.clause).toBe(5);
+});
+
+it("does not read overrides from the object prototype", () => {
+  const decision = decideUnused({ rule: "constructor", tags: [] }, { ruleOverrides: {} });
+  expect(decision.bucket).toBe("PROPOSE");
+});
 
 it("clause 1: security tag forces REFUSE even for covered CODE_SMELL", async () => {
     const { triage, restore, configReads, fetchSpy } = await loadTriagerForIoSpy();

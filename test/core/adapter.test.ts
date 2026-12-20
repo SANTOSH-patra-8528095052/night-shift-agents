@@ -1,14 +1,24 @@
-import { expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 
+import os from "node:os";
 import path from "node:path";
 import { promises as fs } from "node:fs";
 
 import type { Adapter } from "../../src/core/adapter.js";
 import { loadAdapter } from "../../src/core/adapter.js";
 
-function tempDir(name: string): Promise<string> {
-  const dir = path.join(process.cwd(), "runs", `${name}-${String(Date.now())}`);
-  return fs.mkdir(dir, { recursive: true }).then(() => dir);
+const tempDirs: string[] = [];
+
+afterEach(async () => {
+  for (const dir of tempDirs.splice(0)) {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+async function tempDir(name: string): Promise<string> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), `${name}-`));
+  tempDirs.push(dir);
+  return dir;
 }
 
 async function writeJson(filePath: string, value: unknown): Promise<void> {

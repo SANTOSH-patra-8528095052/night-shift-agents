@@ -8,3 +8,6 @@ coverage/
 .env
 runs/*
 !runs/.gitkeep
+# Night logs are evidence: commit runs/YYYY-MM-DD/, nothing else.
+!runs/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/
+runs/**/*.tmp

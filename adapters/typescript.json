@@ -2,9 +2,15 @@
   "language": "typescript",
   "detect": ["package.json", "tsconfig.json"],
   "install": "npm ci",
-  "test": "npm test -- --coverage",
+  "test": "npm test",
   "coverage": { "format": "lcov", "path": "coverage/lcov.info" },
-  "sensitivePaths": ["**/auth/**", "**/crypto/**", "**/payment*/**", "**/worker/**"],
+  "sensitivePaths": [
+    "*auth*", "*login*", "*session*", "*password*", "*credential*", "*secret*", "*token*", "*jwt*",
+    "*crypt*", "*cipher*", "*signature*",
+    "*payment*", "pay", "pay.*", "*billing*", "*checkout*", "*refund*",
+    "*permission*", "*privilege*", "*rbac*", "*access*control*", "acl", "acl.*",
+    "*worker*", "*queue*", "*concurren*", "*thread*", "*lock*", "*mutex*", "*semaphore*", "*atomic*"
+  ],
   "ruleOverrides": {
     "typescript:S5689": "REFUSE",
     "typescript:S9383": "PROPOSE",
