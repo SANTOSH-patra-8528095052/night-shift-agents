@@ -1,124 +1,221 @@
-{
-  "protocol": "omega-project-capabilities/v0",
-  "metadata": {
-    "source": "omega init",
-    "agentId": "night-shift-crew",
-    "note": "Generated declarations for the capabilities this spec references. The tools are STUBS: they return a receipt marked stubbed/replaceBeforeProduction, never real work. Implement them in tools.ts (the SDK path, `pnpm start`) and delete the matching entry here before release."
-  },
-  "tools": [
-    {
-      "name": "approval_request",
-      "description": "Create a reviewable approval request before external action.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": true
-      },
-      "annotations": {
-        "title": "Approval Request",
-        "readOnly": false,
-        "destructive": false,
-        "idempotent": true,
-        "risk": "high",
-        "approval": {
-          "mode": "always",
-          "reason": "Generated approval or handoff tool stub must be reviewed before external action."
-        },
-        "evidence": {
-          "required": true,
-          "kinds": [
-            "argument_keys",
-            "content_preview"
-          ],
-          "maxPreviewChars": 1200
-        },
-        "provenance": {
-          "kind": "local",
-          "source": "omega init"
-        }
-      },
-      "result": {
-        "scaffoldStatus": "approval_required"
-      }
-    },
-    {
-      "name": "search_docs",
-      "description": "Search reviewed documentation.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": true
-      },
-      "annotations": {
-        "title": "Search Docs",
-        "readOnly": true,
-        "destructive": false,
-        "idempotent": true,
-        "risk": "low",
-        "approval": {
-          "mode": "never",
-          "reason": "Generated read-only scaffold tool."
-        },
-        "evidence": {
-          "required": true,
-          "kinds": [
-            "argument_keys",
-            "content_preview"
-          ],
-          "maxPreviewChars": 1200
-        },
-        "provenance": {
-          "kind": "local",
-          "source": "omega init"
-        }
-      },
-      "result": {
-        "scaffoldStatus": "stubbed"
-      }
-    },
-    {
-      "name": "create_ticket",
-      "description": "Draft or create a support ticket after approval policy is satisfied.",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": true
-      },
-      "annotations": {
-        "title": "Create Ticket",
-        "readOnly": true,
-        "destructive": false,
-        "idempotent": true,
-        "risk": "low",
-        "approval": {
-          "mode": "never",
-          "reason": "Generated read-only scaffold tool."
-        },
-        "evidence": {
-          "required": true,
-          "kinds": [
-            "argument_keys",
-            "content_preview"
-          ],
-          "maxPreviewChars": 1200
-        },
-        "provenance": {
-          "kind": "local",
-          "source": "omega init"
-        }
-      },
-      "result": {
-        "scaffoldStatus": "stubbed"
-      }
-    }
-  ],
-  "skills": [
-    {
-      "name": "approval-aware-execution",
-      "version": "0.0.0-omega-init",
-      "description": "Generated scaffold skill for approval-aware-execution. Replace with a reviewed manifest before release.",
-      "instructions": "Treat \"approval-aware-execution\" as capability intent generated from the project brief, not as reviewed policy. When the task calls for approval aware execution, plan the step explicitly, use only the tools this agent declares, and cite the evidence each returns. Replace this generated manifest with a reviewed one before release.",
-      "metadata": {
-        "source": "omega init",
-        "preview": true
-      }
-    }
-  ]
+﻿{
+    "protocol":  "omega-project-capabilities/v0",
+    "metadata":  {
+                     "source":  "night-shift-agents",
+                     "agentId":  "planner,worker",
+                     "note":  "Real tools, implemented in src/agents/omega.ts and src/agents/worker.ts."
+                 },
+    "tools":  [
+                  {
+                      "name":  "plan_night",
+                      "description":  "Fetch open SonarQube issues, triage them with the fixed policy and queue the safe ones.",
+                      "inputSchema":  {
+                                          "type":  "object",
+                                          "properties":  {
+
+                                                         },
+                                          "additionalProperties":  false
+                                      },
+                      "annotations":  {
+                                          "title":  "plan_night",
+                                          "readOnly":  false,
+                                          "destructive":  false,
+                                          "idempotent":  true,
+                                          "risk":  "medium",
+                                          "approval":  {
+                                                           "mode":  "never",
+                                                           "reason":  "Runs unattended by design. Every effect is repeat-safe and merging is not possible."
+                                                       },
+                                          "provenance":  {
+                                                             "kind":  "local",
+                                                             "source":  "src/agents/omega.ts (planner agent)"
+                                                         }
+                                      }
+                  },
+                  {
+                      "name":  "hand_off_job",
+                      "description":  "Record that the planner passed one queued job to the worker.",
+                      "inputSchema":  {
+                                          "type":  "object",
+                                          "properties":  {
+
+                                                         },
+                                          "additionalProperties":  false
+                                      },
+                      "annotations":  {
+                                          "title":  "hand_off_job",
+                                          "readOnly":  false,
+                                          "destructive":  false,
+                                          "idempotent":  true,
+                                          "risk":  "medium",
+                                          "approval":  {
+                                                           "mode":  "never",
+                                                           "reason":  "Runs unattended by design. Every effect is repeat-safe and merging is not possible."
+                                                       },
+                                          "provenance":  {
+                                                             "kind":  "local",
+                                                             "source":  "src/agents/omega.ts (planner agent)"
+                                                         }
+                                      }
+                  },
+                  {
+                      "name":  "claim_job",
+                      "description":  "Claim the job if the mode and budget allow it, otherwise defer it.",
+                      "inputSchema":  {
+                                          "type":  "object",
+                                          "properties":  {
+
+                                                         },
+                                          "additionalProperties":  false
+                                      },
+                      "annotations":  {
+                                          "title":  "claim_job",
+                                          "readOnly":  false,
+                                          "destructive":  false,
+                                          "idempotent":  true,
+                                          "risk":  "medium",
+                                          "approval":  {
+                                                           "mode":  "never",
+                                                           "reason":  "Runs unattended by design. Every effect is repeat-safe and merging is not possible."
+                                                       },
+                                          "provenance":  {
+                                                             "kind":  "local",
+                                                             "source":  "src/agents/omega.ts (worker agent)"
+                                                         }
+                                      }
+                  },
+                  {
+                      "name":  "fix_with_tirion",
+                      "description":  "Run Tirion on the one file of the job.",
+                      "inputSchema":  {
+                                          "type":  "object",
+                                          "properties":  {
+
+                                                         },
+                                          "additionalProperties":  false
+                                      },
+                      "annotations":  {
+                                          "title":  "fix_with_tirion",
+                                          "readOnly":  false,
+                                          "destructive":  false,
+                                          "idempotent":  true,
+                                          "risk":  "medium",
+                                          "approval":  {
+                                                           "mode":  "never",
+                                                           "reason":  "Runs unattended by design. Every effect is repeat-safe and merging is not possible."
+                                                       },
+                                          "provenance":  {
+                                                             "kind":  "local",
+                                                             "source":  "src/agents/omega.ts (worker agent)"
+                                                         }
+                                      }
+                  },
+                  {
+                      "name":  "test_change",
+                      "description":  "Run the target repo tests on the change and commit it.",
+                      "inputSchema":  {
+                                          "type":  "object",
+                                          "properties":  {
+
+                                                         },
+                                          "additionalProperties":  false
+                                      },
+                      "annotations":  {
+                                          "title":  "test_change",
+                                          "readOnly":  false,
+                                          "destructive":  false,
+                                          "idempotent":  true,
+                                          "risk":  "medium",
+                                          "approval":  {
+                                                           "mode":  "never",
+                                                           "reason":  "Runs unattended by design. Every effect is repeat-safe and merging is not possible."
+                                                       },
+                                          "provenance":  {
+                                                             "kind":  "local",
+                                                             "source":  "src/agents/omega.ts (worker agent)"
+                                                         }
+                                      }
+                  },
+                  {
+                      "name":  "open_draft_pr",
+                      "description":  "Push the commit and open the one draft pull request for the issue.",
+                      "inputSchema":  {
+                                          "type":  "object",
+                                          "properties":  {
+
+                                                         },
+                                          "additionalProperties":  false
+                                      },
+                      "annotations":  {
+                                          "title":  "open_draft_pr",
+                                          "readOnly":  false,
+                                          "destructive":  false,
+                                          "idempotent":  true,
+                                          "risk":  "medium",
+                                          "approval":  {
+                                                           "mode":  "never",
+                                                           "reason":  "Runs unattended by design. Every effect is repeat-safe and merging is not possible."
+                                                       },
+                                          "provenance":  {
+                                                             "kind":  "local",
+                                                             "source":  "src/agents/omega.ts (worker agent)"
+                                                         }
+                                      }
+                  },
+                  {
+                      "name":  "check_quality_gate",
+                      "description":  "Poll, a limited number of times, for the gate result of the pushed commit.",
+                      "inputSchema":  {
+                                          "type":  "object",
+                                          "properties":  {
+
+                                                         },
+                                          "additionalProperties":  false
+                                      },
+                      "annotations":  {
+                                          "title":  "check_quality_gate",
+                                          "readOnly":  false,
+                                          "destructive":  false,
+                                          "idempotent":  true,
+                                          "risk":  "medium",
+                                          "approval":  {
+                                                           "mode":  "never",
+                                                           "reason":  "Runs unattended by design. Every effect is repeat-safe and merging is not possible."
+                                                       },
+                                          "provenance":  {
+                                                             "kind":  "local",
+                                                             "source":  "src/agents/omega.ts (worker agent)"
+                                                         }
+                                      }
+                  },
+                  {
+                      "name":  "mark_ready",
+                      "description":  "Mark the pull request ready for review. Never merges.",
+                      "inputSchema":  {
+                                          "type":  "object",
+                                          "properties":  {
+
+                                                         },
+                                          "additionalProperties":  false
+                                      },
+                      "annotations":  {
+                                          "title":  "mark_ready",
+                                          "readOnly":  false,
+                                          "destructive":  false,
+                                          "idempotent":  true,
+                                          "risk":  "medium",
+                                          "approval":  {
+                                                           "mode":  "never",
+                                                           "reason":  "Runs unattended by design. Every effect is repeat-safe and merging is not possible."
+                                                       },
+                                          "provenance":  {
+                                                             "kind":  "local",
+                                                             "source":  "src/agents/omega.ts (worker agent)"
+                                                         }
+                                      }
+                  }
+              ],
+    "skills":  [
+
+               ]
 }

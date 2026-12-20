@@ -1,0 +1,44 @@
+{
+  "sonar": {
+    "url": "https://sonarcloud.io",
+    "organization": "santosh-patra-8528095052",
+    "projectKey": "SANTOSH-patra-8528095052_night-shift-sandbox"
+  },
+  "target": {
+    "repository": "SANTOSH-patra-8528095052/night-shift-sandbox",
+    "remoteUrl": "https://github.com/SANTOSH-patra-8528095052/night-shift-sandbox.git"
+  },
+  "gate": { "intervalMs": 20000, "maxPolls": 45 },
+  "tirion": { "executable": "tirion", "timeoutMs": 600000 },
+  "ghPath": "C:\\Program Files\\GitHub CLI\\gh.exe",
+  "testTimeoutMs": 600000,
+  "defaultMode": "balanced",
+  "modes": {
+    "thrifty": {
+      "capUsd": 2,
+      "strikes": 1,
+      "propose": false,
+      "models": { "AUTO": "claude-haiku-4-5", "PROPOSE": "claude-haiku-4-5" },
+      "maxFileTokens": 3000
+    },
+    "balanced": {
+      "capUsd": 5,
+      "strikes": 2,
+      "propose": true,
+      "models": { "AUTO": "claude-haiku-4-5", "PROPOSE": "claude-sonnet-5-5" },
+      "maxFileTokens": 12000
+    },
+    "overdrive": {
+      "capUsd": 10,
+      "strikes": 3,
+      "propose": true,
+      "models": { "AUTO": "claude-sonnet-5-5", "PROPOSE": "claude-opus-5-5" },
+      "maxFileTokens": 40000
+    }
+  },
+  "rates": {
+    "claude-haiku-4-5": { "baseUsd": 0.06, "perThousandFileTokensUsd": 0.01 },
+    "claude-sonnet-5-5": { "baseUsd": 0.15, "perThousandFileTokensUsd": 0.03 },
+    "claude-opus-5-5": { "baseUsd": 0.3, "perThousandFileTokensUsd": 0.06 }
+  }
+}

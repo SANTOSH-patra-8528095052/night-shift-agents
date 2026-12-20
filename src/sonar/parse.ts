@@ -1,5 +1,5 @@
 import { isRecord } from "./http.js";
-import type { GateStatus, IssueVerification, SonarImpact, SonarIssue } from "./client.js";
+import type { GateStatus, IssueVerification, PullRequestAnalysis, SonarImpact, SonarIssue } from "./client.js";
 
 type JsonObject = Record<string, unknown>;
 
@@ -104,6 +104,20 @@ export function parseGateStatus(value: unknown): GateStatus {
     default:
       return invalid("projectStatus status");
   }
+}
+
+export function parsePullRequestAnalysis(value: unknown, pullRequest: number): PullRequestAnalysis | null {
+  const list = readList(readObject(value, "body").pullRequests, "pullRequests");
+  const entry = list.map((item) => readObject(item, "pull request")).find((item) => item.key === String(pullRequest));
+  if (entry?.commit === undefined || entry.status === undefined) return null;
+  const commitSha = readText(readObject(entry.commit, "commit").sha, "commit sha");
+  const status = readObject(entry.status, "status").qualityGateStatus;
+  const gate = parseGateStatus({ projectStatus: { status: status ?? "NONE" } });
+  return { commitSha, gate };
+}
+
+export function parseRuleName(value: unknown): string {
+  return readText(readObject(readObject(value, "body").rule, "rule").name, "rule name");
 }
 
 function fileIsAnalysed(body: JsonObject, component: unknown): boolean {
