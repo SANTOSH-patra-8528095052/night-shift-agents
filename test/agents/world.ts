@@ -108,7 +108,7 @@ function fakeGithub(root: string): PullRequests {
   };
   return {
     findForIssue: async (key) => ({ ok: true, pullRequest: await find(`night-shift/${key}`), change: "looked" }),
-    createDraft: async (request) => {
+    createDraft: async (request): ReturnType<PullRequests["createDraft"]> => {
       const branch = `night-shift/${request.issueKey}`;
       const existing = await find(branch);
       if (existing !== null) return { ok: true, pullRequest: existing, created: false, change: "found" };
@@ -130,7 +130,7 @@ function fakeSonar(root: string, options: WorldOptions): SonarClient {
     getGateStatus: () => Promise.resolve("pending"),
     verifyIssue: () => Promise.resolve("resolved"),
     getRuleName: () => Promise.resolve("Unnecessary imports should be removed"),
-    getPullRequestAnalysis: async (_project, number) => {
+    getPullRequestAnalysis: async (_project, number): ReturnType<SonarClient["getPullRequestAnalysis"]> => {
       const pr = (await fakePullRequests(root)).find((candidate) => candidate.number === number);
       if (pr === undefined) return null;
       const commitSha = git(path.join(root, "remote.git"), "rev-parse", `refs/heads/${pr.branch}`);
@@ -145,7 +145,7 @@ function fakeSonar(root: string, options: WorldOptions): SonarClient {
 /** Removes the unused import, or on a retry adds a comment, as a second commit would. */
 function fakeTirion(root: string, options: WorldOptions): TirionRunner {
   return {
-    fixFile: async (request) => {
+    fixFile: async (request): ReturnType<TirionRunner["fixFile"]> => {
       await appendFile(path.join(root, "tirion-calls.log"), `${request.filePath}\n`);
       await options.duringTirion?.();
       const target = path.join(request.repoDir, request.filePath);
