@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -28,8 +31,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Check types
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
       - name: Run tests and generate coverage
         run: npm test
+
+      - name: Run the crash recovery test
+        run: npm run plug-test
 
       - name: Run SonarQube Cloud scan
         uses: SonarSource/sonarqube-scan-action@v9.0.0
@@ -39,3 +51,4 @@ jobs:
           args: >-
             -Dsonar.organization=santosh-patra-8528095052
             -Dsonar.projectKey=SANTOSH-patra-8528095052_night-shift-agents
+            -Dsonar.qualitygate.wait=true

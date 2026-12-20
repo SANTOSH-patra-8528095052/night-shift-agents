@@ -1,4 +1,9 @@
 {
-  "securityTags": ["security"],
+  "safeTypes": ["BUG", "CODE_SMELL"],
+  "safeImpacts": ["MAINTAINABILITY", "RELIABILITY"],
+  "securityTags": [
+    "*security*", "*hotspot*", "*injection*", "*crypt*", "cwe*", "owasp*", "cert*",
+    "sans*", "cve*", "pci*", "stig*", "masvs*", "denial-of-service", "privacy"
+  ],
   "unusedTags": ["unused", "redundant"]
 }
