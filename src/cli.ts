@@ -22,18 +22,12 @@ import { createTirionRunner } from "./worker/tirionRunner.js";
 const projectDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const usage = `Usage:
-  npm run night -- [--mode thrifty|balanced|overdrive] [--hours 6] [--every 30] [--config file] [--data folder]
-  npm run report -- <run date> [--data folder]
+  npm run night -- [--mode thrifty|balanced|overdrive] [--hours 6] [--every 30] [--config file]
+  npm run report -- <run date>
 `;
 
 function say(text: string): void {
   process.stdout.write(`${text}\n`);
-}
-
-/** A folder given on the command line: absolute, with no parent steps or control characters. */
-function safeFolder(raw: string): string {
-  if (/[\p{Cc}]/u.test(raw) || raw.split(/[\\/]/).includes("..")) throw new Error(`Not a safe folder: ${raw}`);
-  return path.resolve(raw);
 }
 
 async function ensureClone(config: NightConfig, repoDir: string): Promise<void> {
@@ -75,8 +69,7 @@ const options = {
   mode: { type: "string" },
   hours: { type: "string" },
   every: { type: "string" },
-  config: { type: "string" },
-  data: { type: "string" }
+  config: { type: "string" }
 } as const;
 
 async function report(dataDir: string, runId: string | undefined): Promise<void> {
@@ -87,7 +80,8 @@ async function report(dataDir: string, runId: string | undefined): Promise<void>
 async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
   const { values, positionals } = parseCli(rest);
-  const dataDir = safeFolder(values.data ?? projectDir);
+  // Runs, state and the clone always live in this project, never in a folder from the command line.
+  const dataDir = projectDir;
   if (command === "report") return report(dataDir, positionals[0]);
   if (command !== "run") throw new Error(usage);
   const config = await loadConfig(path.resolve(values.config ?? path.join(projectDir, "config", "night.json")));

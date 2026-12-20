@@ -1,7 +1,7 @@
-import { spawn } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { runCommand } from "../worker/process.js";
 import { withOutcome, type NightReport } from "./model.js";
 
 export interface VoiceConfig {
@@ -30,17 +30,16 @@ export function voicemailScript(report: NightReport): string {
 
 export type Synthesizer = (text: string, voice: VoiceConfig, outFile: string) => Promise<void>;
 
-export const piper: Synthesizer = (text, voice, outFile) =>
-  new Promise((resolve, reject) => {
-    const args = ["--model", voice.model, "--length-scale", String(voice.lengthScale), "--noise-w", String(voice.noiseW), "--output_file", outFile];
-    const child = spawn("piper", args, { stdio: ["pipe", "ignore", "ignore"] });
-    child.once("error", reject);
-    child.once("close", (code) => {
-      if (code === 0) resolve();
-      else reject(new Error(`piper exited with ${String(code)}`));
-    });
-    child.stdin.end(text);
+export const piper: Synthesizer = async (text, voice, outFile) => {
+  const result = await runCommand({
+    executable: "piper",
+    args: ["--model", voice.model, "--length-scale", String(voice.lengthScale), "--noise-w", String(voice.noiseW), "--output_file", outFile],
+    cwd: path.dirname(outFile),
+    timeoutMs: 120_000,
+    input: text
   });
+  if (result.status !== "ok") throw new Error(`piper ${result.status}`);
+};
 
 /** Writes script.txt always; the audio only when a synthesizer works. Returns the audio path or null. */
 export async function writeVoicemail(runDir: string, report: NightReport, voice: VoiceConfig, synth: Synthesizer = piper): Promise<string | null> {
