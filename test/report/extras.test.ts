@@ -112,6 +112,17 @@ describe("adventure layout", () => {
   });
 });
 
+describe("a stopped run", () => {
+  it("says it has not finished, until the log has a finish", () => {
+    const started = ev({ action: "start run", change: "Started, $0.00 of $5.00 spent" });
+    const stopped = buildReport("r", [started, ...good], 0);
+    expect(stopped.stopped).toBe(true);
+    expect(stopped.wallet).toContain("has not finished");
+    expect(renderSitcom(stopped)).not.toContain("<meter");
+    expect(buildReport("r", [started, ev({ action: "finish run", change: "Done" })], 0).stopped).toBe(false);
+  });
+});
+
 describe("voicemail and discord", () => {
   it("writes a script from the report and survives a missing synthesizer", async () => {
     const dir = await tempFolder();

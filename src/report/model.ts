@@ -33,6 +33,8 @@ export interface NightReport {
   readonly unpricedRuns: number;
   readonly tokens: number;
   readonly wallet: string | null;
+  /** True when the log has a start but no finish: the run was stopped, or is still going. */
+  readonly stopped: boolean;
   readonly downshift: AgentEvent | null;
   readonly resumes: readonly AgentEvent[];
   readonly skippedLines: number;
@@ -109,10 +111,17 @@ function groupByIssue(events: readonly AgentEvent[]): ReadonlyMap<string, AgentE
   return byIssue;
 }
 
+/** The run's last word on itself: its finish line, or that it never wrote one. */
+function standing(events: readonly AgentEvent[]): { wallet: string | null; stopped: boolean } {
+  const last = events.findLast((event) => ["finish run", "resume run", "start run"].includes(event.action));
+  if (last === undefined || last.action === "finish run") return { wallet: last?.change ?? null, stopped: false };
+  const wallet = `This run has not finished. The last step is ${events.at(-1)?.stepId ?? "S-01"}. Start the night again to continue it.`;
+  return { wallet, stopped: true };
+}
+
 export function buildReport(runId: string, events: readonly AgentEvent[], skippedLines: number): NightReport {
   const runs = events.filter((event) => event.action === "run tirion");
   const started = events.find((event) => event.action === "start run")?.change ?? "";
-  const last = events.findLast((event) => ["finish run", "resume run", "start run"].includes(event.action));
   return {
     runId,
     projectKey: /Sonar project ([\w.:-]+)/.exec(started)?.[1] ?? null,
@@ -121,7 +130,7 @@ export function buildReport(runId: string, events: readonly AgentEvent[], skippe
     reportedCostUsd: sum(runs.map((event) => event.costUsd)),
     unpricedRuns: runs.filter((event) => event.costUsd === null).length,
     tokens: sum(runs.map((event) => event.tokens)),
-    wallet: last?.change ?? null,
+    ...standing(events),
     downshift: events.find((event) => event.action === "downshift mode") ?? null,
     resumes: events.filter((event) => event.action === "resume run"),
     skippedLines

@@ -105,6 +105,10 @@ For a long run, keep the computer awake and plugged in. If it stops, run the sam
 | Balanced (default) | $5 | 2 | yes | haiku, sonnet |
 | Overdrive | $10 | 3 | yes | sonnet, opus |
 
+**Models:** the coding agent is always Tirion, so the night uses whatever Tirion is set up with. The control page lists the models of Tirion's build provider with the projected cost on each; pick one, pass `--model <id>`, or leave it on **Set by mode**. If a mode's Claude model is not there, the closest one of that provider is used, with an estimate scaled by its catalog price. Only Claude has been run so far.
+
+If you stop a run, a report of what was done is still written (Ctrl+C or **Stop**), and the same command continues it.
+
 Costs are estimated before each job, a job that does not fit is deferred, and at 80% spent the mode drops a level.
 
 ## Reports

@@ -4,7 +4,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import path from "node:path";
 
 import { isModeName, type ModelRate, type Modes } from "../core/budget.js";
-import { exampleJobs, modesPage, nightNames, statusPage, type Choice, type NightName, type Scenario } from "../report/modes.js";
+import { project } from "../core/projection.js";
+import { exampleJobs, modesPage, nightNames, statusPage, type Choice, type NightName, type Offer, type Scenario } from "../report/modes.js";
 import type { Runner } from "./runner.js";
 
 export interface LatestRun {
@@ -16,6 +17,12 @@ export interface LatestRun {
 
 export interface UiOptions {
   readonly modes: Modes;
+  /** Tirion's build provider, its models, and the night run on one of them. */
+  readonly tirion?: {
+    readonly provider: string;
+    readonly models: ReadonlyArray<{ readonly id: string; readonly outputUsdPerMtok: number | null }>;
+    readonly withModel: (id: string) => { readonly modes: Modes; readonly rates: Readonly<Record<string, ModelRate>> };
+  };
   readonly rates: Readonly<Record<string, ModelRate>>;
   readonly runner: Runner;
   /** Tonight's real queue. */
@@ -37,7 +44,27 @@ function isNight(value: string): value is NightName {
   return Object.hasOwn(nightNames, value);
 }
 
-function readChoice(query: URLSearchParams): Choice {
+/** Empty, or a model Tirion listed. */
+function isOffered(options: UiOptions, model: string): boolean {
+  return model === "" || (options.tirion?.models.some((offered) => offered.id === model) ?? false);
+}
+
+/** What the chosen night would cost on each model; the list price when there is nothing to fix. */
+function offerFor(options: UiOptions, choice: Choice, scenario: Scenario): Offer {
+  const tirion = options.tirion;
+  if (tirion === undefined) return { provider: null, models: [] };
+  const models = tirion.models.map(({ id, outputUsdPerMtok }) => {
+    const price = outputUsdPerMtok === null ? "price unknown" : `$${String(outputUsdPerMtok)}/M output`;
+    if (scenario.jobs.length === 0) return { id, label: `${id} · ${price}` };
+    const { modes, rates } = tirion.withModel(id);
+    const { costUsd, attempted } = project(scenario.jobs, choice.mode, modes, rates);
+    return { id, label: `${id} · est. $${costUsd.toFixed(2)} for ${String(attempted)} fixes` };
+  });
+  return { provider: tirion.provider, models };
+}
+
+function readChoice(options: UiOptions, query: URLSearchParams): Choice {
+  const model = query.get("model") ?? "";
   const night = query.get("night") ?? "real";
   const mode = query.get("mode");
   return {
@@ -46,7 +73,8 @@ function readChoice(query: URLSearchParams): Choice {
     hours: query.get("hours") === "6" ? 6 : 0,
     auto: whole(query.get("auto") ?? "5", 1000),
     propose: whole(query.get("propose") ?? "2", 1000),
-    tokens: whole(query.get("tokens") ?? "3000", 1_000_000)
+    tokens: whole(query.get("tokens") ?? "3000", 1_000_000),
+    model: isOffered(options, model) ? model : ""
   };
 }
 
@@ -101,9 +129,11 @@ function act(options: UiOptions, route: string, form: URLSearchParams, response:
   }
   const mode = form.get("mode");
   const hours = form.get("hours");
-  if (route !== "/start" || !isModeName(mode) || (hours !== "0" && hours !== "6")) refuse(response, 400, "Bad request");
-  else if (!options.runner.start(mode, hours === "6" ? 6 : 0)) refuse(response, 409, "A run is already working");
-  else redirect(response, `/?mode=${mode}&hours=${hours}`);
+  const model = form.get("model") ?? "";
+  const known = route === "/start" && isModeName(mode) && isOffered(options, model) && (hours === "0" || hours === "6");
+  if (!known) refuse(response, 400, "Bad request");
+  else if (!options.runner.start(mode, hours === "6" ? 6 : 0, model)) refuse(response, 409, "A run is already working");
+  else redirect(response, `/?model=${encodeURIComponent(model)}&mode=${mode}&hours=${hours}`);
 }
 
 /** Both names are matched against what is on disk or listed here; the address never builds a path. */
@@ -118,6 +148,13 @@ async function showReport(options: UiOptions, route: string, response: ServerRes
   reply(response, 200, await readFile(path.join(options.runsDir, run, file)), reportFiles[file]);
 }
 
+async function showPage(options: UiOptions, query: URLSearchParams, token: string, response: ServerResponse): Promise<void> {
+  const choice = readChoice(options, query);
+  const priced = choice.model === "" ? options : (options.tirion?.withModel(choice.model) ?? options);
+  const scenario = await scenarioFor(options, choice);
+  reply(response, 200, modesPage(choice, scenario, priced.modes, priced.rates, token, offerFor(options, choice, scenario)));
+}
+
 async function show(options: UiOptions, url: URL, token: string, response: ServerResponse): Promise<void> {
   if (url.pathname === "/status") {
     const { reportId, log } = await options.latest();
@@ -126,8 +163,7 @@ async function show(options: UiOptions, url: URL, token: string, response: Serve
   } else if (url.pathname.startsWith("/report/")) {
     await showReport(options, url.pathname, response);
   } else if (url.pathname === "/") {
-    const choice = readChoice(url.searchParams);
-    reply(response, 200, modesPage(choice, await scenarioFor(options, choice), options.modes, options.rates, token));
+    await showPage(options, url.searchParams, token, response);
   } else {
     refuse(response, 404, "Not found");
   }
