@@ -12,6 +12,12 @@ on:
 permissions:
   contents: read
 
+# One scan per branch at a time: SonarQube rejects a report older than the last one it processed,
+# which happens when two merges to main are scanned side by side.
+concurrency:
+  group: sonarqube-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   scan:
     name: Scan with SonarQube Cloud
