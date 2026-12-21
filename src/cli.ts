@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -7,12 +7,21 @@ import { parseArgs } from "node:util";
 import { loadConfig, type NightConfig } from "./agents/config.js";
 import { runDirFor, type NightServices } from "./agents/context.js";
 import { runNight } from "./agents/night.js";
-import { isModeName } from "./core/budget.js";
+import { byRisk } from "./agents/planner.js";
+import { loadAdapter } from "./core/adapter.js";
+import { estimateFileTokens, isModeName } from "./core/budget.js";
+import { loadCoverage } from "./core/coverage.js";
 import { openEventLog } from "./core/eventLog.js";
+import { readJsonIfPresent } from "./core/jobStore.js";
+import { openPrLedger } from "./core/prLedger.js";
+import { triage } from "./core/triage.js";
 import { notifyDiscord } from "./report/discord.js";
 import { buildReport } from "./report/model.js";
+import type { Scenario } from "./report/modes.js";
 import { writeReport } from "./report/write.js";
 import { createSonarClient } from "./sonar/client.js";
+import { createRunner } from "./ui/runner.js";
+import { createUiServer } from "./ui/server.js";
 import { createGitOps } from "./worker/gitOps.js";
 import { runCommand } from "./worker/process.js";
 import { createPullRequests } from "./worker/pullRequests.js";
@@ -24,6 +33,7 @@ const projectDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".
 const usage = `Usage:
   npm run night -- [--mode thrifty|balanced|overdrive] [--hours 6] [--every 30] [--config file]
   npm run report -- <run date>
+  npm run ui
 `;
 
 function say(text: string): void {
@@ -72,11 +82,74 @@ const options = {
   config: { type: "string" }
 } as const;
 
+type CliValues = ReturnType<typeof parseCli>["values"];
+
 const voice = { model: "en_GB-alan-medium", lengthScale: 0.95, noiseW: 0.8 };
 
 async function report(dataDir: string, runId: string | undefined): Promise<void> {
   if (runId === undefined) throw new Error(usage);
   say(`Report written to ${await writeReport(runDirFor(dataDir, runId), voice)}`);
+}
+
+/**
+ * Tonight's open issues, priced without changing anything: the clone and the coverage are
+ * whatever the last run left, so this is safe while a night shift is working.
+ */
+async function openScenario(config: NightConfig): Promise<Scenario> {
+  const repoDir = path.join(projectDir, "work", "target");
+  await ensureClone(config, repoDir);
+  const adapter = await loadAdapter(path.join(projectDir, "adapters"), repoDir);
+  const coverage = await loadCoverage(repoDir, adapter.coverage);
+  const ledger = await openPrLedger(path.join(projectDir, "state", "pr-ledger.json"));
+  const open = await createServices(config, repoDir).sonar.fetchOpenIssues(config.sonar.projectKey);
+  const sorted = open
+    .filter((issue) => ledger.get(issue.key) === null)
+    .map((issue) => ({
+      filePath: issue.component,
+      bucket: triage({
+        issue,
+        hasCoverage: coverage.hasCoverage(issue.component),
+        sensitivePaths: adapter.sensitivePaths,
+        ruleOverrides: adapter.ruleOverrides
+      }).bucket
+    }))
+    .toSorted(byRisk);
+  const jobs = [];
+  for (const { bucket, filePath } of sorted) {
+    if (bucket === "REFUSE") continue;
+    jobs.push({ bucket, fileTokens: estimateFileTokens(await readFile(path.join(repoDir, filePath), "utf8")) });
+  }
+  const note = `Real, from SonarQube now: ${String(open.length)} open issues, ${String(jobs.length)} safe to attempt ` +
+    "(refused ones and ones with a pull request cost nothing). Coverage is from the last run.";
+  return { name: "Tonight's real issues", note, jobs };
+}
+
+/** The last few things the current run wrote to its event log. */
+async function recentEvents(): Promise<string> {
+  const pointer = await readJsonIfPresent(path.join(projectDir, "state", "current-run.json"));
+  const runId = (pointer as { runId?: unknown } | undefined)?.runId;
+  if (typeof runId !== "string") return "No run yet.";
+  const { events } = await openEventLog(runDirFor(projectDir, runId)).read();
+  const lines = events.slice(-8).map((event) => `${event.stepId} ${event.change ?? event.action}`);
+  return [`Latest steps of run ${runId}:`, ...lines].join("\n");
+}
+
+const uiPort = 4173;
+
+function serveUi(config: NightConfig): void {
+  const cli = fileURLToPath(import.meta.url);
+  const runner = createRunner(
+    (mode, hours) => [process.execPath, ...process.execArgv, cli, "run", "--mode", mode, "--hours", String(hours)],
+    projectDir
+  );
+  const server = createUiServer({
+    modes: config.modes,
+    rates: config.rates,
+    runner,
+    openScenario: () => openScenario(config),
+    recent: recentEvents
+  });
+  server.listen(uiPort, "127.0.0.1", () => { say(`Control page: http://127.0.0.1:${String(uiPort)}  (Ctrl+C to close)`); });
 }
 
 async function main(): Promise<void> {
@@ -85,8 +158,16 @@ async function main(): Promise<void> {
   // Runs, state and the clone always live in this project, never in a folder from the command line.
   const dataDir = projectDir;
   if (command === "report") return report(dataDir, positionals[0]);
-  if (command !== "run") throw new Error(usage);
   const config = await loadConfig(path.resolve(values.config ?? path.join(projectDir, "config", "night.json")));
+  if (command === "ui") {
+    serveUi(config);
+    return;
+  }
+  await night(command, config, values, dataDir);
+}
+
+async function night(command: string | undefined, config: NightConfig, values: CliValues, dataDir: string): Promise<void> {
+  if (command !== "run") throw new Error(usage);
   const mode = values.mode ?? config.defaultMode;
   if (!isModeName(mode)) throw new Error(usage);
   const everyMinutes = readNumber(values.every ?? "30", "every");

@@ -57,6 +57,8 @@ Keep the PC awake and plugged in. Output goes to `runs/<date>/`: `events.jsonl`,
 
 ### Modes and budget
 
+`npm run ui` opens a control page at http://127.0.0.1:4173. It compares the projected cost of each mode for tonight's open issues, labelled examples or your own numbers, starts and stops a run, and shows its latest steps. It listens on this computer only.
+
 | Mode | Cap | Strikes | PROPOSE | AUTO / PROPOSE model |
 |---|---|---|---|---|
 | Thrifty | $2 | 1 | deferred | haiku / haiku |
@@ -106,6 +108,7 @@ From the logs in `runs/`, all on the one sandbox repo:
 | `2026-12-20-3` | That fix confirmed gone from `main`, 2 refused | none |
 | `2026-12-21` | 2 refused | none |
 | `2026-12-21-2` | 2 refused, summary sent to Discord | none |
+| `2026-12-21-3` | 2 refused, started from the control page | none |
 
 ## Limits
 
