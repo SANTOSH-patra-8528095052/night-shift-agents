@@ -75,7 +75,7 @@ A child process runs the real night shift (Omega workflow and checkpoints, job s
 
 ## The morning report
 
-`report.html` has a **Plain / Sitcom** toggle over the same data. The narrator reads only `events.jsonl`; every entry carries its step id and all numbers come from steps. Sitcom mode adds an episode title derived from the night, fixed SVG panels, and a voicemail script (rendered by Piper when installed). Themed words exist only in the report layer; code and logs use neutral names such as `quarantined`.
+`report.html` has a **Plain / Adventure** toggle over the same data. The narrator reads only `events.jsonl`; every entry carries its step id and all numbers come from steps. Adventure mode adds an episode title derived from the night, fixed SVG panels, APPROVE links to the PR, a SNOOZE box that only dims a row on the page, and a voicemail script (rendered by Piper when installed). Themed words exist only in the report layer; code and logs use neutral names such as `quarantined`.
 
 ## Adding a language
 

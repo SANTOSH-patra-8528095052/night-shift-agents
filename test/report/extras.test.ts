@@ -66,7 +66,7 @@ describe("handover", () => {
       ev({ action: "mark ready", issueKey: "P", prUrl: "https://g.test/pull/1" })
     ], 0);
     const html = renderSitcom(report);
-    expect(html).toContain("What I Actually Did (0)");
+    expect(html).toContain("What I Fixed (0)");
     expect(html).toContain("Your Problem Now (1)");
     expect(html).toContain("GET THE BOSS");
     expect(html).not.toContain("<audio");
@@ -82,6 +82,33 @@ describe("status strip", () => {
     expect(html).toContain("<span>Fixed 1</span><span>Refused 1</span><span>Doghoused 1</span>");
     expect(html).toContain('<meter min="0" max="5.00" value="0.05">');
     expect(renderSitcom(buildReport("r", good, 0))).not.toContain("<meter");
+  });
+});
+
+describe("adventure layout", () => {
+  it("picks the middle panel from the log and never gives a refusal a PR or approve button", () => {
+    const at = (change: string, action: string): AgentEvent => ev({ action, change, ts: "2026-01-02T04:12:00.000Z" });
+    expect(renderSitcom(buildReport("r", good.slice(0, 1), 0))).toContain("NOTHING BROKE");
+    expect(renderSitcom(buildReport("r", bad, 0))).toContain("1 DOGHOUSED");
+    expect(renderSitcom(buildReport("r", [...good, at("back", "resume run")], 0))).toContain("04:12 UTC // THE REPLACEMENT HAS CLOCKED IN");
+    const refused = renderSitcom(buildReport("r", good.slice(1), 0));
+    expect(refused).toContain("1 REFUSED");
+    expect(refused).toContain("View the crime scene");
+    expect(refused).not.toContain("APPROVE</a>");
+    const shifted = renderSitcom(buildReport("r", [...bad, at("Downshifted to thrifty", "downshift mode")], 0));
+    expect(shifted).toContain("Downshifted to thrifty · 04:12 UTC");
+    expect(shifted).toContain("SNOOZE");
+  });
+
+  it("dates the plain report from the log and totals only reported costs", () => {
+    const html = page(buildReport("r", [
+      ev({ action: "start run", change: "Started", ts: "2026-12-17T07:00:00.000Z" }),
+      ev({ action: "run tirion", issueKey: "F", ruleId: "r:7", costUsd: 0.25 }),
+      ev({ action: "mark ready", issueKey: "F", prUrl: "https://g.test/pull/2" })
+    ], 0));
+    expect(html).toContain("Thursday, December 17, 2026 • 07:00 UTC");
+    expect(html).toContain("Reported cost: $0.250");
+    expect(html).toContain("No cost reported");
   });
 });
 
