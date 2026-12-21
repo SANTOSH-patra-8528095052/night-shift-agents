@@ -119,7 +119,7 @@ function createOutputBuffer(limit: number): OutputBuffer {
   };
 }
 
-function killTree(child: ChildProcess): void {
+export function killTree(child: ChildProcess): void {
   if (child.pid === undefined) return;
   if (isWindows) {
     const systemRoot = process.env.SystemRoot ?? String.raw`C:\Windows`;

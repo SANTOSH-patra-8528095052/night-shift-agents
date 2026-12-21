@@ -1,0 +1,139 @@
+import type { ModelRate, ModeName, Modes } from "../core/budget.js";
+import { project, type ProjectedJob } from "../core/projection.js";
+import { escapeHtml } from "./plain.js";
+
+/** A queue to price: tonight's real one, or a labelled example. */
+export interface Scenario {
+  readonly note: string;
+  readonly jobs: readonly ProjectedJob[];
+}
+
+export const nightNames = {
+  real: "Tonight's real issues",
+  small: "Example: small night",
+  busy: "Example: busy night",
+  big: "Example: big files",
+  custom: "My own numbers"
+} as const;
+export type NightName = keyof typeof nightNames;
+
+/** What the dropdowns are set to. */
+export interface Choice {
+  readonly night: NightName;
+  readonly mode: ModeName;
+  readonly hours: 0 | 6;
+  readonly auto: number;
+  readonly propose: number;
+  readonly tokens: number;
+}
+
+const modeTitles: Readonly<Record<ModeName, string>> = {
+  thrifty: "Thrifty (token saver)",
+  balanced: "Balanced",
+  overdrive: "Overdrive"
+};
+
+export function exampleJobs(auto: number, propose: number, fileTokens: number): readonly ProjectedJob[] {
+  const make = (bucket: ProjectedJob["bucket"], length: number): ProjectedJob[] => Array.from({ length }, () => ({ bucket, fileTokens }));
+  return [...make("AUTO", auto), ...make("PROPOSE", propose)];
+}
+
+function select(label: string, name: string, chosen: string, choices: Readonly<Record<string, string>>): string {
+  const options = Object.entries(choices)
+    .map(([value, text]) => `<option value="${value}"${value === chosen ? " selected" : ""}>${escapeHtml(text)}</option>`)
+    .join("");
+  return `<label>${label}<select name="${name}">${options}</select></label>`;
+}
+
+function numberBox(label: string, name: string, value: number): string {
+  return `<label>${label}<input type="number" name="${name}" min="0" value="${String(value)}"></label>`;
+}
+
+function picker(choice: Choice): string {
+  const own = choice.night === "custom"
+    ? numberBox("AUTO issues", "auto", choice.auto) + numberBox("PROPOSE issues", "propose", choice.propose) +
+      numberBox("Tokens per file", "tokens", choice.tokens) + "<button>Update</button>"
+    : "<noscript><button>Update</button></noscript>";
+  return `<form class="pick" method="get" action="/">${select("Issues", "night", choice.night, nightNames)}
+${select("Mode", "mode", choice.mode, modeTitles)}
+${select("Length", "hours", String(choice.hours), { "0": "One pass", "6": "6 hours" })}${own}</form>`;
+}
+
+function estimate(choice: Choice, scenario: Scenario, modes: Modes, rates: Readonly<Record<string, ModelRate>>): string {
+  const config = modes[choice.mode];
+  const result = project(scenario.jobs, choice.mode, modes, rates);
+  const facts = [
+    `Budget cap: $${config.capUsd.toFixed(2)}`,
+    `AUTO model: ${config.models.AUTO}`,
+    config.propose ? `PROPOSE model: ${config.models.PROPOSE}` : "PROPOSE issues wait for another night",
+    `Tries per issue: ${String(config.strikes)}`,
+    `Largest file: ${config.maxFileTokens.toLocaleString("en-US")} tokens`,
+    "Costs are estimates from the rates in config/night.json, not bills"
+  ];
+  return `<section class="box"><p class="cost">$${result.costUsd.toFixed(2)} <span>estimated, at most $${result.worstUsd.toFixed(2)}</span></p>
+<p>${String(result.attempted)} to fix · ${String(result.deferred)} deferred${result.downshifted ? " · downshifts at 80%" : ""}</p>
+<p class="note">${escapeHtml(scenario.note)}</p>
+<details><summary>Mode settings</summary><ul>${facts.map((fact) => `<li>${escapeHtml(fact)}</li>`).join("")}</ul></details></section>`;
+}
+
+/** The start button, with the terminal command that does the same thing beneath it. */
+function startForm(choice: Choice, token: string): string {
+  const flags = choice.hours === 0 ? "" : ` --hours ${String(choice.hours)} --every 30`;
+  return `<form class="start" method="post" action="/start"><input type="hidden" name="token" value="${escapeHtml(token)}">
+<input type="hidden" name="mode" value="${choice.mode}"><input type="hidden" name="hours" value="${String(choice.hours)}">
+<button>Start</button> <label class="tick"><input type="checkbox" required> It may open pull requests and spend money</label></form>
+<pre>npm run night -- --mode ${choice.mode}${flags}</pre>`;
+}
+
+const style = `body{color-scheme:light dark;font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:0 auto;padding:2rem 1.25rem;background:light-dark(#f8fafc,#0f172a);color:light-dark(#1e293b,#e2e8f0)}
+h1{margin:0 0 1.5rem}.pick{display:flex;flex-wrap:wrap;gap:1rem;align-items:end}.pick label{display:flex;flex-direction:column;flex:1;min-width:10rem;font-weight:bold}
+select,input[type=number]{font:inherit;padding:.4rem;border-radius:8px}
+.box{border:1px solid #64748b;border-radius:12px;padding:.5rem 1.25rem;margin:1.25rem 0;background:light-dark(#fff,#1e293b)}
+.box p{margin:.25rem 0}.cost{font-size:2.2rem;font-weight:bold}.cost span,.note{font-size:.9rem;font-weight:normal;color:light-dark(#526077,#9fb0c8)}
+summary{cursor:pointer}.start{display:flex;flex-wrap:wrap;gap:1rem;align-items:center}
+button{font:bold 1rem system-ui,sans-serif;padding:.5rem 1.5rem;border-radius:8px;border:0;background:#2563eb;color:#fff;cursor:pointer}
+pre{background:light-dark(#e2e8f0,#1e293b);padding:.6rem .8rem;border-radius:8px;white-space:pre-wrap;user-select:all}
+iframe{width:100%;height:16rem;border:1px solid #64748b;border-radius:12px}`;
+
+/** The page's only script: a changed dropdown reloads the page with that choice. */
+const reload = `<script type="module">
+for (const list of document.querySelectorAll(".pick select")) list.addEventListener("change", () => list.form.submit());
+</script>`;
+
+export function modesPage(
+  choice: Choice,
+  scenario: Scenario,
+  modes: Modes,
+  rates: Readonly<Record<string, ModelRate>>,
+  token: string
+): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Night Shift</title><style>${style}</style></head><body><main><h1>Night Shift</h1>
+${picker(choice)}
+${estimate(choice, scenario, modes, rates)}
+${startForm(choice, token)}
+<iframe src="/status" title="Run status"></iframe></main>${reload}</body></html>
+`;
+}
+
+export interface Status {
+  readonly running: boolean;
+  /** The newest run that has a report, or null. */
+  readonly reportId: string | null;
+  readonly log: string;
+}
+
+/** Reloads itself while a run works, inside its own frame, so the choices above are kept. */
+export function statusPage(status: Status, token: string): string {
+  const stop = status.running
+    ? `<form method="post" action="/stop" target="_top"><input type="hidden" name="token" value="${escapeHtml(token)}"><button>Stop the run</button></form>`
+    : "";
+  const report = status.reportId === null ? "" :
+    `<p><a href="/report/${escapeHtml(status.reportId)}/report.html" target="_blank" rel="noopener">Open the report for ${escapeHtml(status.reportId)}</a></p>`;
+  const refresh = status.running ? `<meta http-equiv="refresh" content="5">` : "";
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${refresh}<title>Run status</title>
+<style>body{color-scheme:light dark;font:16px/1.5 system-ui,sans-serif;background:light-dark(#fff,#1e293b);color:light-dark(#1e293b,#e2e8f0);padding:0 .75rem}
+a{color:light-dark(#1d4ed8,#7dd3fc)}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.875rem}</style></head>
+<body><p><b>${status.running ? "Running…" : "Idle"}</b></p>${stop}${report}<pre>${escapeHtml(status.log)}</pre></body></html>
+`;
+}

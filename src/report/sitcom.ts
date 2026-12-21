@@ -1,4 +1,6 @@
-import { escapeHtml, links, rawSteps } from "./plain.js";
+import type { AgentEvent } from "../core/events.js";
+import { cassette, computer, type Mood } from "./art.js";
+import { byStep, clock, escapeHtml, links, rawSteps } from "./plain.js";
 import { withOutcome, type IssueEntry, type NightReport, type Outcome } from "./model.js";
 
 /** Themed words live only here, in the display layer. Internal names stay neutral. */
@@ -41,67 +43,114 @@ export function panelSet(report: NightReport): "clean" | "crash" | "refusals" {
   return withOutcome(report, "refused").length > withOutcome(report, "ready", "confirmed").length ? "refusals" : "clean";
 }
 
-function panel(name: string, caption: string, label: string): string {
-  return `<figure class="panel"><svg viewBox="0 0 120 80" role="img" aria-label="${escapeHtml(label)}">` +
-    `<rect width="120" height="80" fill="#f3e9d2"/><circle cx="35" cy="35" r="12" fill="#556b2f"/>` +
-    `<rect x="25" y="47" width="20" height="25" fill="#556b2f"/><circle cx="85" cy="45" r="8" fill="#b8860b"/>` +
-    `<rect x="78" y="53" width="14" height="19" fill="#b8860b"/><text x="4" y="10" font-size="6">${escapeHtml(name)}</text></svg>` +
+function panel(mood: Mood, heading: string, caption: string): string {
+  return `<figure class="panel"><p class="tag">${escapeHtml(heading)}</p>${computer(mood, escapeHtml(heading))}` +
     `<figcaption>${escapeHtml(caption)}</figcaption></figure>`;
 }
 
-function comic(report: NightReport): string {
-  const first = report.entries[0];
-  const set = panelSet(report);
-  return `<div class="comic" data-set="${set}">` +
-    panel("The Big Boss", `${first?.stepId ?? "S-01"} · Alright, here's the plan. You're gonna love it. You're doing all the work.`, "The Big Boss") +
-    panel("The Little Guy", `${String(report.entries.length)} issues. You have got to be kidding me.`, "The Little Guy") +
-    panel("Clock out", report.wallet ?? "Clock out. We're done here.", "Clock out") + "</div>";
+function timed(event: { readonly ts: string } | undefined, text: string): string {
+  return event === undefined ? text : `${clock(event.ts)} // ${text}`;
 }
 
-function row(report: NightReport, entry: IssueEntry): string {
+/** The middle beat shows the worst thing the log recorded, and stays calm when there was none. */
+function middlePanel(report: NightReport): string {
+  const little = `${String(report.entries.length)} issues. You have got to be kidding me.`;
+  const crash: AgentEvent | undefined = report.resumes[0];
+  if (crash !== undefined) return panel("panic", timed(crash, "THE REPLACEMENT HAS CLOCKED IN"), little);
+  const failed = withOutcome(report, "quarantined");
+  if (failed.length > 0) return panel("panic", timed(failed[0], `${String(failed.length)} DOGHOUSED`), little);
+  const refused = withOutcome(report, "refused");
+  if (refused.length > 0) return panel("wary", timed(refused[0], `${String(refused.length)} REFUSED`), little);
+  return panel("happy", "NOTHING BROKE", little);
+}
+
+function comic(report: NightReport): string {
+  const started = report.notices.find((event) => event.action === "start run");
+  const finished = report.notices.findLast((event) => event.action === "finish run");
+  const first = report.entries[0]?.stepId ?? "S-01";
+  return `<h2 class="rule">THE NIGHT IN THREE PANELS</h2><div class="comic" data-set="${panelSet(report)}">` +
+    panel("happy", timed(started, "THE BIG BOSS HAS A PLAN"), `${first} · Alright, here's the plan. You're gonna love it. You're doing all the work.`) +
+    middlePanel(report) +
+    panel("tired", timed(finished, finished === undefined ? "SHIFT NOT OVER" : "HANDOVER & COFFEE"), report.wallet ?? "Clock out. We're done here.") +
+    "</div>";
+}
+
+/** APPROVE only opens the PR: a person approves there. SNOOZE only dims the row on this page. */
+function actions(entry: IssueEntry): string {
+  const approve = entry.prUrl === null ? "" : `<a class="btn" href="${escapeHtml(entry.prUrl)}">APPROVE</a>`;
+  return `<p class="actions">${approve}<label class="btn snooze"><input type="checkbox"> SNOOZE</label></p>`;
+}
+
+/** A short row, as in a handover note. The full account opens under Details. */
+function row(report: NightReport, entry: IssueEntry, withActions: boolean): string {
   const cost = entry.costUsd === null ? "" : ` • COST: $${entry.costUsd.toFixed(3)}`;
   const file = entry.file === null ? "" : `FILE: ${escapeHtml(entry.file)} • `;
-  return `<article class="entry ${entry.outcome}"><h3>${escapeHtml(entry.stepId)} · ${stamps[entry.outcome]}</h3>
-<p><em>${escapeHtml(lines[entry.outcome])}</em></p><p>${escapeHtml(entry.edit ?? entry.summary)}</p>
+  const title = entry.file === null ? entry.ruleId : `${entry.file} · ${entry.ruleId}`;
+  // Refused rows share one raw-event drawer at the foot of their card.
+  const raw = entry.outcome === "refused" ? "" : rawSteps(entry.steps);
+  return `<article class="entry ${entry.outcome}"><span class="step">${escapeHtml(entry.stepId)}</span><div>
+<p class="title">${escapeHtml(title)}</p><p class="stamp">${stamps[entry.outcome]}</p>
+<p class="links">${links(report, entry)}</p>${withActions ? actions(entry) : ""}
+<details><summary>Details</summary><p>${escapeHtml(entry.edit ?? entry.summary)}</p>
 ${entry.edit === null ? "" : `<p>${escapeHtml(entry.summary)}</p>`}
-<p class="facts">[${file}RULE: ${escapeHtml(entry.ruleId)} • STATUS: ${entry.outcome}${cost}]</p>
-<p>${links(report, entry)}</p>${rawSteps(entry.steps)}</article>`;
+<p class="quip">${escapeHtml(lines[entry.outcome])}</p>
+<p class="facts">[${file}RULE: ${escapeHtml(entry.ruleId)} • STATUS: ${entry.outcome}${cost}]</p>${raw}</details></div></article>`;
 }
 
-function card(report: NightReport, title: string, entries: readonly IssueEntry[]): string {
-  return `<section><h2>${escapeHtml(title)} (${String(entries.length)})</h2>${entries.length === 0 ? "<p>None.</p>" : entries.map((e) => row(report, e)).join("\n")}</section>`;
+function card(report: NightReport, kind: string, title: string, entries: readonly IssueEntry[], withActions = false): string {
+  const body = entries.length === 0 ? "<p>None.</p>" : entries.map((entry) => row(report, entry, withActions)).join("\n");
+  const refused = entries.filter((entry) => entry.outcome === "refused").flatMap((entry) => entry.steps);
+  const scene = refused.length === 0 ? "" : `<div class="crime">${rawSteps(refused, "View the crime scene (raw events)")}</div>`;
+  return `<section class="card ${kind}"><h2>${escapeHtml(title)} (${String(entries.length)})</h2>${body}${scene}</section>`;
 }
 
 /** Counts per verdict, and the Coffee Fund as the log last reported it. */
 function statusStrip(report: NightReport): string {
   const count = (...outcomes: readonly Outcome[]): string => String(withOutcome(report, ...outcomes).length);
   const money = /\$(\d+\.\d+) of \$(\d+\.\d+) spent/.exec(report.wallet ?? "");
-  const fund = money === null ? "" :
-    `<span>Coffee Fund <meter min="0" max="${money[2] ?? "0"}" value="${money[1] ?? "0"}"></meter> $${money[1] ?? ""} of $${money[2] ?? ""}</span>`;
-  return `<p class="strip"><span>Fixed ${count("ready", "confirmed")}</span><span>Refused ${count("refused")}</span>` +
-    `<span>Doghoused ${count("quarantined")}</span><span>Deferred ${count("deferred")}</span>${fund}</p>`;
+  let fund = "";
+  if (money !== null) {
+    const spent = money[1] ?? "0";
+    const cap = money[2] ?? "0";
+    const percent = Number(cap) > 0 ? Math.round((Number(spent) / Number(cap)) * 100) : 0;
+    fund = `<p class="fund">COFFEE FUND <b>${String(percent)}% spent</b> · $${spent} of $${cap}<meter min="0" max="${cap}" value="${spent}"></meter></p>`;
+  }
+  const shift = report.downshift === null ? "" :
+    `<p class="downshift">${escapeHtml(report.downshift.stepId)} · ${escapeHtml(report.downshift.change ?? "")} · ${clock(report.downshift.ts)}</p>`;
+  return `<section class="box"><h2>MISSION STATUS</h2><p class="strip"><span>Fixed ${count("ready", "confirmed")}</span><span>Refused ${count("refused")}</span>` +
+    `<span>Doghoused ${count("quarantined")}</span><span>Deferred ${count("deferred")}</span></p>${fund}${shift}</section>`;
+}
+
+/** The voicemail tape. Without audio it says so, and never shows a player that cannot play. */
+function player(hasAudio: boolean): string {
+  const body = hasAudio
+    ? `<button type="button" class="play">▶ PLAY SHIFT HANDOVER</button><audio controls preload="metadata" src="report.mp3"></audio>`
+    : "<p>No voicemail was recorded for this run.</p>";
+  return `<section class="box player">${cassette}<div>${body}</div></section>`;
 }
 
 /** PRs still waiting for a person to approve them. */
 function bossBar(report: NightReport, waiting: readonly IssueEntry[]): string {
   if (waiting.length === 0) return "";
   const items = waiting.map((e) => `<li><code>${escapeHtml(e.stepId)}</code> ${links(report, e)}</li>`).join("");
-  return `<aside class="boss"><strong>GET THE BOSS</strong> We need an adult in the room.<ul>${items}</ul></aside>`;
+  const total = `${String(waiting.length)} ${waiting.length === 1 ? "PR" : "PRs"} awaiting approval`;
+  return `<aside class="boss"><div><strong>GET THE BOSS — ${total}</strong> We need an adult in the room.<ul>${items}</ul></div></aside>`;
 }
 
 export function renderSitcom(report: NightReport, hasAudio = false): string {
   const needsYou = withOutcome(report, "ready").filter((e) => e.needsHuman);
   const did = withOutcome(report, "ready", "confirmed").filter((e) => !needsYou.includes(e));
-  const audio = hasAudio ? `<p>Play the morning voicemail<br><audio controls preload="none" src="report.mp3"></audio></p>` : "";
   const rest = [...needsYou, ...withOutcome(report, "quarantined", "deferred", "unfinished")];
-  const shift = report.downshift === null ? "" : `<p>${escapeHtml(report.downshift.stepId)}: ${escapeHtml(report.downshift.change ?? "")}</p>`;
+  const skipped = withOutcome(report, "skipped");
+  const over = report.notices.some((event) => event.action === "finish run") ? "Handover ready" : "Shift not over";
   const crash = report.resumes.map((e) => `<div class="interlude">${escapeHtml(e.stepId)} · The Replacement has clocked in. ${escapeHtml(e.change ?? "")}</div>`).join("");
-  return `<h1>THE DAILY SHENANIGANS</h1><p class="facts">${escapeHtml(episodeTitle(report))} · run ${escapeHtml(report.runId)}</p>
-<p>${escapeHtml(report.wallet ?? "The shift is not over.")}</p>${statusStrip(report)}${shift}${audio}${crash}${comic(report)}
-${card(report, "What I Actually Did", did)}
-${card(report, "What I Wouldn't Touch", withOutcome(report, "refused"))}
-${card(report, "Your Problem Now", rest)}
-${card(report, "Already handled", withOutcome(report, "skipped"))}
+  const timeline = byStep(report.entries).map((e) => `<li><code>${escapeHtml(e.stepId)}</code> ${stamps[e.outcome]} — ${escapeHtml(e.edit ?? e.summary)}</li>`).join("");
+  return `<h1>NIGHT SHIFT DEBRIEF</h1><p class="facts">${escapeHtml(episodeTitle(report))} // run ${escapeHtml(report.runId)} // ${over}</p>
+<div class="top">${statusStrip(report)}${player(hasAudio)}</div>${crash}${comic(report)}
+<div class="cards">${card(report, "fixed", "What I Fixed", did)}
+${card(report, "untouched", "What I Wouldn't Touch", withOutcome(report, "refused"))}
+${card(report, "yours", "Your Problem Now", rest, true)}</div>
+${skipped.length === 0 ? "" : card(report, "handled", "Already handled", skipped)}
 ${bossBar(report, needsYou)}
-<section><h2>Full timeline</h2><ol>${[...report.entries].sort((a, b) => a.stepId.localeCompare(b.stepId, "en", { numeric: true })).map((e) => `<li><code>${escapeHtml(e.stepId)}</code> ${stamps[e.outcome]} — ${escapeHtml(e.edit ?? e.summary)}</li>`).join("")}</ol></section>`;
+<section><h2>Full timeline</h2><ol>${timeline}</ol></section>`;
 }

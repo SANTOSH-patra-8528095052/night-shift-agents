@@ -12,7 +12,8 @@ const realPost: Post = async (url, form) => {
 export function headline(report: NightReport, pageUrl: string): string {
   const n = (...o: Outcome[]): number => withOutcome(report, ...o).length;
   return `Night Shift ${report.runId}: ${String(n("ready", "confirmed"))} fixed, ${String(n("refused"))} refused, ` +
-    `${String(n("quarantined"))} doghoused, ${String(n("deferred"))} deferred. ${pageUrl}`;
+    `${String(n("quarantined"))} doghoused, ${String(n("deferred"))} deferred.\n` +
+    `Report (opens on the PC that ran it, with npm run ui): ${pageUrl}`;
 }
 
 /** Sends the tally, and the audio when there is one. The URL comes from the caller, never from a file. */

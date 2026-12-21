@@ -5,29 +5,25 @@ import path from "node:path";
 import { openEventLog } from "../core/eventLog.js";
 import { buildReport, type NightReport } from "./model.js";
 import { renderPlain } from "./plain.js";
-import { renderSitcom, episodeTitle } from "./sitcom.js";
+import { renderSitcom } from "./sitcom.js";
+import { style } from "./style.js";
 import { writeVoicemail, type Synthesizer, type VoiceConfig } from "./voicemail.js";
 
-const plainStyle = `
-body{font:16px/1.5 system-ui,sans-serif;max-width:56rem;margin:2rem auto;padding:0 1rem;background:#f8fafc;color:#1e293b}
-a{color:#1d4ed8}.entry{border:1px solid #cbd5e1;border-radius:6px;padding:0 1rem;margin:.75rem 0;background:#fff}
-.facts{font-family:ui-monospace,monospace;font-size:.85rem;color:#64748b}pre{overflow:auto;font-size:.75rem}
-#sitcom:checked~#plainView,#plain:checked~#sitcomView{display:none}label{cursor:pointer;margin-right:1rem;font-weight:bold}
-#sitcomView{background:#f3e9d2;color:#2b2b2b;padding:1rem;border-radius:8px}#sitcomView .entry{background:#fbf5e6}#sitcomView a{color:#1d4ed8}.boss{border:6px solid;border-image:repeating-linear-gradient(45deg,#b8860b 0 8px,#2b2b2b 8px 16px) 6;padding:.5rem}
-.strip{display:flex;flex-wrap:wrap;gap:1rem;font-weight:bold}
-#sitcomView .entry{border-left:6px solid #008080}#sitcomView .entry.ready,#sitcomView .entry.confirmed{border-left-color:#556b2f}
-#sitcomView .entry.refused{border-left-color:#b8860b}#sitcomView .entry.quarantined{border:3px dashed #800000}
-.comic{display:flex;gap:.5rem}.panel{margin:0;flex:1}.panel svg{width:100%}.interlude{background:#800000;color:#fff;padding:.5rem;margin:.5rem 0}
-@media(prefers-color-scheme:dark){body{background:#0f172a;color:#e2e8f0}.entry{background:#1e293b;border-color:#334155}a{color:#93c5fd}}
-`;
+/** The page's only script: the big button plays or pauses the voicemail. */
+const playScript = `<script type="module">
+const audio = document.querySelector(".player audio");
+document.querySelector(".play").addEventListener("click", () => audio.paused ? audio.play() : audio.pause());
+</script>`;
 
 export function page(report: NightReport, hasAudio = false): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Night Shift ${report.runId}</title><style>${plainStyle}</style></head>
+<title>Night Shift ${report.runId}</title><style>${style}</style></head>
 <body><input type="radio" name="mode" id="plain" checked hidden><input type="radio" name="mode" id="sitcom" hidden>
-<p><label for="plain">Plain</label><label for="sitcom">Sitcom</label> <span class="facts">${report.runId} · ${episodeTitle(report)}</span></p>
-<div id="plainView">${renderPlain(report)}</div><div id="sitcomView">${renderSitcom(report, hasAudio)}</div></body></html>
+<input type="radio" name="theme" id="theme-auto" checked hidden><input type="radio" name="theme" id="theme-light" hidden><input type="radio" name="theme" id="theme-dark" hidden>
+<div class="controls"><div class="toggle"><label for="theme-auto">Auto</label><label for="theme-light">Light</label><label for="theme-dark">Dark</label></div>
+<div class="toggle"><label for="plain">Plain</label><label for="sitcom">Adventure</label></div></div>
+<div id="plainView">${renderPlain(report)}</div><div id="sitcomView">${renderSitcom(report, hasAudio)}</div>${hasAudio ? playScript : ""}</body></html>
 `;
 }
 

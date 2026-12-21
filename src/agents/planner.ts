@@ -64,7 +64,7 @@ export async function loadIssues(runDir: string): Promise<IssueIndex> {
 }
 
 /** AUTO before PROPOSE, then by file, so the safest work is done first. */
-function byRisk(a: Job, b: Job): number {
+export function byRisk(a: Pick<Job, "bucket" | "filePath">, b: Pick<Job, "bucket" | "filePath">): number {
   return a.bucket.localeCompare(b.bucket) || a.filePath.localeCompare(b.filePath);
 }
 

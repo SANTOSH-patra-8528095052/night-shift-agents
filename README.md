@@ -1,120 +1,139 @@
 # Night Shift Crew
 
-Overnight, unattended tech-debt cleanup. **SonarQube** says what is wrong, **Tirion** fixes it, **Omega** keeps the whole thing running and picks up after a crash. The agents never merge: every change is a pull request that SonarQube's quality gate has passed.
+Overnight, unattended tech-debt cleanup. **SonarQube** says what is wrong, **Tirion** fixes it, **Omega** keeps it running and picks up after a crash. The agents never merge: every fix is a pull request that passed SonarQube's quality gate, waiting for you.
 
 *The Big Boss has a plan. The Little Guy has concerns. Production has neither.*
 
-## What it does
+## Quick start
 
-Two real Omega agents hand work to each other: the **planner** (`omega.agent.json`) and the **worker** (`omega.worker.json`), run through `omega.workflow.json`.
+You need:
 
-1. **Fetch** open issues from SonarQube Cloud for the target repo.
-2. **Triage** each with a fixed policy (below). Most are refused, with a written reason.
-3. **Queue** the safe ones, one job per issue key, saved to disk.
-4. **Fix**: the worker runs `tirion --prompt` on the one file.
-5. **Test** with the target's own tests. A failing change is discarded.
-6. **Commit, push, open a draft PR**, then read the quality gate for that PR number and that exact commit.
-7. A failed gate adds a commit to the same PR (never a force-push). At the strike limit the issue is quarantined.
-8. A passing gate marks the PR ready. `PROPOSE` fixes also get the `needs-human` label.
-9. A later night confirms a merged fix once the issue is gone from `main`. Until then the report says **fix awaiting confirmation**.
-
-The agents' own model is a rule (`night-shift-policy`): the policy is configuration, not an LLM's judgement. Tirion is the only paid model.
-
-## Triage policy
-
-Mechanical, in `config/triage.json` and `adapters/typescript.json`. Order: security, sensitive path, no coverage, rule override, unused/redundant tag, otherwise `PROPOSE`.
-
-| Bucket | Meaning |
-|---|---|
-| `AUTO` | Code smell tagged `unused` or `redundant`, file has test coverage, no security tag, not a sensitive path. Fixed unattended. |
-| `PROPOSE` | Real logic changes. Tirion edits; the PR is labelled `needs-human` and is never auto-merged. |
-| `REFUSE` | Vulnerabilities, security-tagged issues, auth/crypto/payment/permission/concurrency paths, files with no coverage. Recorded with the reason. |
-
-## Setup
-
-Needs Node 22.18+, `git`, the GitHub CLI (`gh`, logged in with write access to the target repo) and `tirion`.
+- Node 22.18+ and `git`
+- [GitHub CLI](https://cli.github.com), signed in (`gh auth login`) with write access to the target repo
+- Tirion on your `PATH` (`tirion --version`), with a model set up
 
 ```
+git clone https://github.com/SANTOSH-patra-8528095052/night-shift-agents.git
+cd night-shift-agents
 npm ci
-npm run verify   # typecheck, lint, tests with coverage, pull-the-plug test
+cp .env.example .env     # then fill in what you use
+npm run verify           # checks and the pull-the-plug test
+npm run ui               # control page at http://127.0.0.1:4173
 ```
 
-The target and the caps are in `config/night.json`. Optional environment variables (never commit them): `SONAR_TOKEN` (public projects are read without it) and `DISCORD_WEBHOOK_URL` (without it the Discord step reports `not_configured`).
+Out of the box it points at this project's sandbox repo, which only its owner can push to. To fix your own code, connect your repo next.
 
-The SonarQube project must scan pull requests, and its TypeScript quality profile must activate unused-import rules (for example "Sonar way comprehensive"), or nothing can reach `AUTO`.
+## Connect your own repo
+
+**1. Check the repo.** It must be TypeScript with `package.json` and `tsconfig.json`, and `npm ci` then `npm test` must pass and write `coverage/lcov.info`. Files without test coverage are never touched.
+
+**2. Create the SonarQube Cloud project.** Import the repo at [sonarcloud.io](https://sonarcloud.io), then:
+
+- In the project, **Administration → Analysis Method**, turn automatic analysis off.
+- Create a token under **My Account → Security** and add it to the GitHub repo as the Actions secret `SONAR_TOKEN`.
+- Under **Administration → Quality Profiles**, pick **Sonar way comprehensive** for TypeScript. Without it unused imports are not reported, so nothing is fixed without your review.
+
+**3. Scan pull requests.** Add `.github/workflows/sonarcloud.yml` to your repo and replace the two names:
+
+```yaml
+name: SonarQube Cloud
+on:
+  push: { branches: [main] }
+  pull_request: { branches: [main] }
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22.18.0, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - uses: SonarSource/sonarqube-scan-action@v9.0.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >-
+            -Dsonar.organization=YOUR_ORGANIZATION
+            -Dsonar.projectKey=YOUR_PROJECT_KEY
+            -Dsonar.sources=src
+            -Dsonar.tests=test
+            -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info
+```
+
+**4. Point the agents at it** in `config/night.json`:
+
+| Field | Value |
+|---|---|
+| `sonar.organization`, `sonar.projectKey` | From the SonarQube project's **Information** page |
+| `target.repository` | `owner/name` |
+| `target.remoteUrl` | `https://github.com/owner/name.git` |
+| `ghPath` | `gh`, or the full path to it |
+
+If you ran against another repo before, delete the `work/` and `state/` folders first.
+
+## Settings (`.env`)
+
+All optional, and `.env` is never committed.
+
+| Name | What it does |
+|---|---|
+| `SONAR_TOKEN` | Higher rate limits. Public projects are read without it |
+| `DISCORD_WEBHOOK_URL` | Posts the summary and voicemail to a channel |
+| `PIPER_VOICE_DIR` | Folder holding the voice for the voicemail |
+
+Values already set in your terminal win over `.env`. On Windows, saved user variables are read too.
+
+For the voicemail: `pip install piper-tts`, install `ffmpeg`, put both on your `PATH`, then `python -m piper.download_voices en_GB-alan-medium` and set `PIPER_VOICE_DIR` to where it was saved.
 
 ## Run
 
 ```
-npm run night -- --mode balanced                       # one pass over the queue
-npm run night -- --mode balanced --hours 6 --every 30  # the 6-hour unattended run
-npm run report -- 2026-12-22                           # re-render a run's report
+npm run ui                                             # control page: pick, start, stop
+npm run night -- --mode balanced                       # one pass
+npm run night -- --mode balanced --hours 6 --every 30  # unattended
+npm run report -- 2026-12-21                           # re-render a report
 ```
 
-For the voicemail audio, install Piper (`pip install piper-tts`) and `ffmpeg`, download the voice (`python -m piper.download_voices en_GB-alan-medium`), and set `PIPER_VOICE_DIR` to the folder it was saved in. Without them the run still writes `script.txt`.
+For a long run, keep the computer awake and plugged in. If it stops, run the same command again and it continues.
 
-Keep the PC awake and plugged in. Output goes to `runs/<date>/`: `events.jsonl`, `queue.json`, `budget.json`, `report.html`, `script.txt` (and `report.mp3` when Piper is installed). Only one night shift runs at a time (`state/night.lock`).
-
-### Modes and budget
-
-| Mode | Cap | Strikes | PROPOSE | AUTO / PROPOSE model |
+| Mode | Cap | Tries | Real logic changes | Models |
 |---|---|---|---|---|
-| Thrifty | $2 | 1 | deferred | haiku / haiku |
-| Balanced (default) | $5 | 2 | yes | haiku / sonnet |
-| Overdrive | $10 | 3 | yes | sonnet / opus |
+| Thrifty (token saver) | $2 | 1 | wait for another night | haiku |
+| Balanced (default) | $5 | 2 | yes | haiku, sonnet |
+| Overdrive | $10 | 3 | yes | sonnet, opus |
 
-Each job's cost is estimated first and refused if it does not fit the remaining budget. At 80% spent the mode drops one level. Budget-deferred jobs are **deferred, not failed**. Mode and remaining money are saved in `budget.json`, so a restart keeps the same wallet. Model prices in `config/night.json` are rough estimates; the report shows only costs Tirion actually reported.
+Costs are estimated before each job, a job that does not fit is deferred, and at 80% spent the mode drops a level.
 
-## The pull-the-plug test
+## Reports
 
-```
-npm run plug-test
-```
+Every run gets its own dated folder, `runs/2026-12-21/`, then `-2`, `-3` for later runs that day:
 
-A child process runs the real night shift (Omega workflow and checkpoints, job store, PR ledger, git) and kills itself with `SIGKILL` at ten points: handoff, claim, while Tirion runs, patch, test, PR reserved, PR created, publish, gate, ready. It is restarted each time. The test then checks that every finished step happened once, each issue has one PR, and a second night opens nothing new. SonarQube, GitHub and Tirion are fakes in that test; git and Omega are real.
+| File | Content |
+|---|---|
+| `report.html` | Morning report, **Plain** or **Adventure**, light or dark |
+| `report.mp3`, `script.txt` | The voicemail (mp3 only with Piper) |
+| `events.jsonl` | Every step; the report is built only from this |
 
-## The morning report
+Open `report.html` directly, or use the `http://127.0.0.1:4173/report/...` link while `npm run ui` is running. The folders already in a fresh clone are this project's own run logs.
 
-`report.html` has a **Plain / Sitcom** toggle over the same data. The narrator reads only `events.jsonl`; every entry carries its step id and all numbers come from steps. Sitcom mode adds an episode title derived from the night, fixed SVG panels, and a voicemail script (rendered by Piper when installed). Themed words exist only in the report layer; code and logs use neutral names such as `quarantined`.
+## How it works
 
-## Adding a language
+The **planner** and **worker** are two Omega agents. The planner sorts each issue by fixed rules, not by an LLM's opinion:
 
-Drop a file in `adapters/`; nothing else changes.
+| Bucket | Meaning |
+|---|---|
+| `AUTO` | Unused or redundant code, in a covered file. Fixed unattended |
+| `PROPOSE` | Logic changes. The pull request is labelled `needs-human` |
+| `REFUSE` | Security issues, auth, payment or concurrency paths, uncovered files. The reason is logged |
 
-```json
-{
-  "language": "typescript",
-  "detect": ["package.json", "tsconfig.json"],
-  "install": "npm ci",
-  "test": "npm test",
-  "coverage": { "format": "lcov", "path": "coverage/lcov.info" },
-  "sensitivePaths": ["*auth*", "*crypt*", "*payment*"],
-  "ruleOverrides": { "typescript:S9383": "PROPOSE" }
-}
-```
+The worker takes one job at a time: Tirion edits the one file, the target's tests run, and a draft pull request is opened. It is marked ready only when the quality gate passes for that exact commit. One pull request per issue, ever, and never a force-push.
 
-Only `typescript.json` ships and is exercised. With no matching adapter the run refuses to start and names the missing file.
+`npm run plug-test` kills the night shift at ten points and checks that it resumes without repeating a finished step. SonarQube, GitHub and Tirion are fakes in that test; git and Omega are real.
 
-## Results so far
+To support another language, add a file beside `adapters/typescript.json`. Only TypeScript is shipped and tried, on Windows.
 
-From the logs in `runs/`, all on the one sandbox repo:
+## More
 
-| Run | Result | Reported Tirion cost |
-|---|---|---|
-| `2026-12-20` | 1 issue quarantined, 2 refused | $0.113 |
-| `2026-12-20-2` | 1 PR passed the gate (`PROPOSE`, since merged), 2 refused | $0.055 |
-| `2026-12-20-3` | That fix confirmed gone from `main`, 2 refused | none |
-| `2026-12-21` | 2 refused | none |
-| `2026-12-21-2` | 2 refused, summary sent to Discord | none |
-
-## Limits
-
-- Exercised on one TypeScript sandbox repo.
-- Real runs so far fixed one `PROPOSE` issue. `AUTO` fixes need the sandbox profile to activate unused-import rules.
-- Gate polling is limited (`gate.maxPolls`); no gate result for the pushed commit counts as a failed attempt.
-- Cost estimates are rough.
-- Windows is the tested platform. A real Discord webhook has accepted a run summary (`demo-logs/night-run-discord.log`). Piper and ffmpeg have made real audio (`runs/2026-12-20-2/report.mp3`).
-- The pull-the-plug test uses fakes for SonarQube, GitHub and Tirion. A kill during a real job has not been tried.
-- The 6-hour unattended run has not been done.
-
-See also `docs/DECISIONS.md`, `docs/BLOCKED.md`, `docs/AUDIT.md`, `CONTRACTS.md`. Licence: MIT.
+[Results and limits](docs/RESULTS.md) · [Decisions](docs/DECISIONS.md) · [Blocked](docs/BLOCKED.md) · [Demo script](docs/DEMO.md) · [Contracts](CONTRACTS.md) · MIT licence

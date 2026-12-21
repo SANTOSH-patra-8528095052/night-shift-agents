@@ -37,26 +37,46 @@ export function links(report: NightReport, entry: IssueEntry): string {
   return items.join(" · ");
 }
 
-export function rawSteps(steps: readonly AgentEvent[]): string {
+export function rawSteps(steps: readonly AgentEvent[], title = "Raw events"): string {
   const json = steps.map((step) => JSON.stringify(step)).join("\n");
-  return `<details><summary>Raw events</summary><pre>${escapeHtml(json)}</pre></details>`;
+  return `<details><summary>${escapeHtml(title)}</summary><pre>${escapeHtml(json)}</pre></details>`;
 }
 
 function card(report: NightReport, entry: IssueEntry): string {
   const cost = entry.costUsd === null ? "" : ` · cost $${entry.costUsd.toFixed(3)}`;
-  return `<article class="entry ${entry.outcome}">
-<h3>${escapeHtml(entry.stepId)} · ${labels[entry.outcome]}${entry.needsHuman ? " · needs a person" : ""}</h3>
+  const file = entry.file === null ? "" : ` · ${escapeHtml(entry.file)}`;
+  return `<article class="entry ${entry.outcome}"><span class="step">${escapeHtml(entry.stepId)}</span><div>
+<h3>${labels[entry.outcome]}${file}${entry.needsHuman ? " · needs a person" : ""}</h3>
 <p>${escapeHtml(entry.edit ?? entry.summary)}</p>
 ${entry.edit === null ? "" : `<p>${escapeHtml(entry.summary)}</p>`}
 <p class="facts">${escapeHtml(entry.ruleId)} · ${escapeHtml(entry.ts)}${cost}</p>
 <p>${links(report, entry)}</p>
 ${rawSteps(entry.steps)}
-</article>`;
+</div></article>`;
 }
 
-function section(report: NightReport, title: string, entries: readonly IssueEntry[]): string {
-  const body = entries.length === 0 ? "<p>None.</p>" : entries.map((entry) => card(report, entry)).join("\n");
-  return `<section><h2>${escapeHtml(title)} (${String(entries.length)})</h2>${body}</section>`;
+/** Step ids in the order the night produced them, so S-99 comes before S-101. */
+export function byStep(entries: readonly IssueEntry[]): readonly IssueEntry[] {
+  return [...entries].sort((a, b) => a.stepId.localeCompare(b.stepId, "en", { numeric: true }));
+}
+
+/** The time of day of a log timestamp, which is always written in UTC. */
+export function clock(ts: string): string {
+  return `${ts.slice(11, 16)} UTC`;
+}
+
+/** One total, with only the costs Tirion reported for those issues. */
+function stat(title: string, entries: readonly IssueEntry[]): string {
+  const costs = entries.flatMap((entry) => (entry.costUsd === null ? [] : [entry.costUsd]));
+  const cost = costs.length === 0 ? "No cost reported" : `Reported cost: $${costs.reduce((a, b) => a + b, 0).toFixed(3)}`;
+  return `<div class="stat"><p>${title}</p><b>${String(entries.length)}</b><p>${cost}</p></div>`;
+}
+
+function day(report: NightReport): string {
+  const ts = report.notices.find((event) => event.action === "start run")?.ts;
+  if (ts === undefined) return `Run ${escapeHtml(report.runId)}`;
+  const date = new Date(ts).toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
+  return `${date} • ${clock(ts)} • run ${escapeHtml(report.runId)}`;
 }
 
 function notices(report: NightReport): string {
@@ -71,14 +91,14 @@ export function renderPlain(report: NightReport): string {
     `Reported Tirion cost: $${report.reportedCostUsd.toFixed(3)} (${String(report.tokens)} tokens)` +
     (report.unpricedRuns > 0 ? `. ${String(report.unpricedRuns)} run(s) reported no cost.` : ".");
   const torn = report.skippedLines > 0 ? `<p>${String(report.skippedLines)} log line(s) could not be read.</p>` : "";
-  return `<h1>Night Shift — ${escapeHtml(report.runId)}</h1>
+  const issues = report.entries.length === 0 ? "<p>No issues in this run.</p>" : byStep(report.entries).map((entry) => card(report, entry)).join("\n");
+  return `<h1>Night Shift — Morning Report</h1>
+<p class="facts">${day(report)}</p>
+<div class="stats">${stat("Fixed", withOutcome(report, "ready", "confirmed"))}${stat("Refused", withOutcome(report, "refused"))}${stat("Failed", withOutcome(report, "quarantined"))}${stat("Deferred", withOutcome(report, "deferred"))}</div>
 <p>${escapeHtml(report.wallet ?? "The run has not finished.")}</p>
 <p>${escapeHtml(cost)}</p>
 ${report.downshift === null ? "" : `<p>${escapeHtml(report.downshift.stepId)}: ${escapeHtml(report.downshift.change ?? "")}</p>`}
 ${torn}
-${section(report, "Fixed", withOutcome(report, "ready", "confirmed"))}
-${section(report, "Refused", withOutcome(report, "refused"))}
-${section(report, "Failed", withOutcome(report, "quarantined"))}
-${section(report, "Deferred, skipped or unfinished", withOutcome(report, "deferred", "skipped", "unfinished"))}
+<div class="list">${issues}</div>
 ${notices(report)}`;
 }
