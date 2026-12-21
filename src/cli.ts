@@ -23,6 +23,7 @@ import { writeReport } from "./report/write.js";
 import { createSonarClient } from "./sonar/client.js";
 import { reportLink, uiPort } from "./ui/link.js";
 import { createRunner } from "./ui/runner.js";
+import { stoppedRun } from "./ui/stopped.js";
 import { createUiServer, type LatestRun } from "./ui/server.js";
 import { createGitOps } from "./worker/gitOps.js";
 import { runCommand } from "./worker/process.js";
@@ -144,22 +145,15 @@ async function latestRun(): Promise<LatestRun> {
   return { reportId, log: [`Run ${runId}:`, ...lines].join("\n") };
 }
 
-/** A run that was started and never finished, or null. */
-async function unfinishedRun(): Promise<{ runId: string; runDir: string } | null> {
-  const pointer = await readJsonIfPresent(path.join(projectDir, "state", "current-run.json"));
-  const { runId, finished } = (pointer ?? {}) as { runId?: unknown; finished?: unknown };
-  if (typeof runId !== "string" || finished === true) return null;
-  const runDir = runDirFor(projectDir, runId);
-  return existsSync(path.join(runDir, "events.jsonl")) ? { runId, runDir } : null;
-}
+const nothingToReport = "Stopped before any step was recorded, so there is no new report. Any report linked here is from an earlier run.";
 
 /** Reports what a stopped run did. `full` adds the voicemail and Discord, which take longer. */
-async function reportStopped(full: boolean): Promise<void> {
-  const run = await unfinishedRun();
-  if (run === null) return;
+async function reportStopped(full: boolean, since: number): Promise<string> {
+  const run = await stoppedRun(projectDir, since);
+  if (run === null) return nothingToReport;
   if (full) await finish(run.runId, run.runDir);
   else sayReport(run.runId, await writeReport(run.runDir));
-  say("The run had not finished. Run the same command again to continue it.");
+  return `Report written for run ${run.runId}. If the run had not finished, starting again continues it.`;
 }
 
 /**
@@ -169,7 +163,8 @@ async function reportStopped(full: boolean): Promise<void> {
 function reportOnInterrupt(): void {
   for (const signal of ["SIGINT", "SIGBREAK", "SIGHUP"] as const) {
     process.once(signal, () => {
-      void reportStopped(false).finally(() => process.exit(130));
+      const since = Date.now() - process.uptime() * 1000;
+      void reportStopped(false, since).then(say).finally(() => process.exit(130));
     });
   }
 }
@@ -182,7 +177,7 @@ function serveUi(config: NightConfig, available: TirionModels | null): void {
       ...(model === "" ? [] : ["--model", model])
     ],
     projectDir,
-    () => reportStopped(true)
+    (startedAt) => reportStopped(true, startedAt)
   );
   const byMode = withModels(config, available);
   const tirion = available === null ? {} : {

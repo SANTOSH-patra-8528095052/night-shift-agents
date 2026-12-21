@@ -75,8 +75,10 @@ describe("continuing a stopped run", { timeout: 120_000 }, () => {
     await writeFile(pointerFile, JSON.stringify(stopped));
 
     // Waiting longer than the window ends the run after one pass, as the test clock stands still.
-    await night(await start(), { hours: 6, everyMinutes: 400 });
+    const runDir = await night(await start(), { hours: 6, everyMinutes: 400 });
 
+    // It was stopped before its first step, so the log starts the run instead of resuming it.
+    expect((await events(runDir))[0]?.action).toBe("start run");
     expect(JSON.parse(await readFile(pointerFile, "utf8"))).toMatchObject({
       runId: "2026-01-02", hours: 6, deadline: "2026-01-02T07:00:00.000Z", finished: true
     });

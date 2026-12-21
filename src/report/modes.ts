@@ -171,7 +171,7 @@ export function statusPage(status: Status, token: string): string {
     ? `<form method="post" action="/stop" target="_top"><input type="hidden" name="token" value="${escapeHtml(token)}"><button>Stop the run</button></form>`
     : "";
   const report = status.reportId === null ? "" :
-    `<p><a href="/report/${escapeHtml(status.reportId)}/report.html" target="_blank" rel="noopener">Open the report for ${escapeHtml(status.reportId)}</a></p>`;
+    `<p><a href="/report/${escapeHtml(status.reportId)}/report.html" target="_blank" rel="noopener">Open the last report (run ${escapeHtml(status.reportId)})</a></p>`;
   const refresh = status.running ? `<meta http-equiv="refresh" content="5">` : "";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">${refresh}<title>Run status</title>
 <style>body{color-scheme:light dark;font:16px/1.5 system-ui,sans-serif;background:light-dark(#fff,#1e293b);color:light-dark(#1e293b,#e2e8f0);padding:0 .75rem}

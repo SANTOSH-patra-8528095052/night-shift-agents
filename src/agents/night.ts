@@ -196,11 +196,13 @@ async function announce(context: NightContext, resumed: boolean): Promise<void> 
   const wallet = `mode ${mode}, $${spentUsd.toFixed(2)} of $${capUsd.toFixed(2)} spent`;
   const counts = store.counts();
   const inFlight = store.resumable()[0];
-  const change = resumed
+  // A run stopped before its first step has nothing to resume: its log still needs a start line.
+  const again = resumed && (await context.log.read()).events.length > 0;
+  const change = again
     ? `Resumed run ${context.runId}: ${String(counts.pr_opened)} PRs already ready, ` +
       `${inFlight === undefined ? "no job half done" : `continuing ${inFlight.filePath} from ${inFlight.state}`}; ${wallet}`
     : `Started run ${context.runId} on ${config.target.repository}, Sonar project ${config.sonar.projectKey}, ${wallet}`;
-  await record(context, { agent: "planner", action: resumed ? "resume run" : "start run", change });
+  await record(context, { agent: "planner", action: again ? "resume run" : "start run", change });
 }
 
 async function shift(context: NightContext, options: NightOptions, deadline: number): Promise<void> {
