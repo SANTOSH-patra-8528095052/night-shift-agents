@@ -104,6 +104,29 @@ describe("the control page", () => {
   });
 });
 
+describe("projected cost", () => {
+  const priced = createUiServer(uiOptions);
+  let base = "";
+  const page = async (route: string): Promise<string> => (await fetch(`${base}/?night=custom&auto=3&propose=1&tokens=10&${route}`)).text();
+
+  beforeAll(async () => {
+    await new Promise<void>((resolve) => priced.listen(0, "127.0.0.1", resolve));
+    base = `http://127.0.0.1:${String((priced.address() as AddressInfo).port)}`;
+  });
+  afterAll(() => { priced.close(); });
+
+  it("shows every mode together, and what a longer run may spend", async () => {
+    const once = await page("mode=thrifty");
+    expect(once).toContain("<b>Thrifty (token saver) $0.30</b> · Balanced $1.20 · Overdrive $3.60");
+    expect(once).toContain("at most $0.30");
+    expect(once).toContain("Thrifty leaves logic changes");
+    const long = await page("mode=thrifty&hours=6");
+    expect(long).toContain("at most $1.00");
+    expect(long).toContain("cost the same over 6 hours");
+    expect(await page("model=big")).toContain("With one model chosen");
+  });
+});
+
 describe("the report link", () => {
   it("points at this computer's control page", () => {
     expect(reportLink("2026-01-02")).toBe("http://127.0.0.1:4173/report/2026-01-02/report.html");

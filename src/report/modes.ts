@@ -75,6 +75,28 @@ ${select("Length", "hours", String(choice.hours), { "0": "One pass", "6": "6 hou
 <p class="note">${escapeHtml(source)}</p>`;
 }
 
+/** All three modes side by side, so what a change of mode does is seen at once. */
+function compare(choice: Choice, scenario: Scenario, modes: Modes, rates: Readonly<Record<string, ModelRate>>): string {
+  const names: readonly ModeName[] = ["thrifty", "balanced", "overdrive"];
+  const items = names.map((mode) => {
+    const text = `${modeTitles[mode]} $${project(scenario.jobs, mode, modes, rates).costUsd.toFixed(2)}`;
+    return mode === choice.mode ? `<b>${text}</b>` : text;
+  });
+  return `<p class="note">${items.join(" · ")}</p>`;
+}
+
+/** Why a figure may be zero, or stay put when a dropdown changes. */
+function reasons(choice: Choice, scenario: Scenario, modes: Modes): string {
+  const { propose, capUsd } = modes[choice.mode];
+  const list: string[] = [];
+  if (!propose && scenario.jobs.some((job) => job.bucket === "PROPOSE")) list.push("Thrifty leaves logic changes for another night.");
+  if (choice.hours > 0) {
+    list.push(`The same issues cost the same over ${String(choice.hours)} hours; new ones can take the run up to the $${capUsd.toFixed(2)} cap.`);
+  }
+  if (choice.model !== "") list.push("With one model chosen, a fix costs the same in every mode; tries and cap differ.");
+  return list.map((reason) => `<p>${reason}</p>`).join("");
+}
+
 function estimate(choice: Choice, scenario: Scenario, modes: Modes, rates: Readonly<Record<string, ModelRate>>): string {
   const config = modes[choice.mode];
   const result = project(scenario.jobs, choice.mode, modes, rates);
@@ -86,8 +108,10 @@ function estimate(choice: Choice, scenario: Scenario, modes: Modes, rates: Reado
     `Largest file: ${config.maxFileTokens.toLocaleString("en-US")} tokens`,
     "Costs are estimates from the rates in config/night.json, not bills"
   ];
-  return `<section class="box"><p class="cost">$${result.costUsd.toFixed(2)} <span>estimated, at most $${result.worstUsd.toFixed(2)}</span></p>
+  return `<section class="box"><p class="cost">$${result.costUsd.toFixed(2)} <span>estimated, at most $${(choice.hours > 0 ? config.capUsd : result.worstUsd).toFixed(2)}</span></p>
+${compare(choice, scenario, modes, rates)}
 <p>${String(result.attempted)} to fix · ${String(result.deferred)} deferred${result.downshifted ? " · downshifts at 80%" : ""}</p>
+${reasons(choice, scenario, modes)}
 <p class="note">${escapeHtml(scenario.note)}</p>
 <details><summary>Mode settings</summary><ul>${facts.map((fact) => `<li>${escapeHtml(fact)}</li>`).join("")}</ul></details></section>`;
 }
