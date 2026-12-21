@@ -23,7 +23,7 @@ import { writeReport } from "./report/write.js";
 import { createSonarClient } from "./sonar/client.js";
 import { reportLink, uiPort } from "./ui/link.js";
 import { createRunner } from "./ui/runner.js";
-import { stoppedRun } from "./ui/stopped.js";
+import { onInterrupt, reportStopped, type StoppedRun } from "./ui/stopped.js";
 import { createUiServer, type LatestRun } from "./ui/server.js";
 import { createGitOps } from "./worker/gitOps.js";
 import { runCommand } from "./worker/process.js";
@@ -145,29 +145,9 @@ async function latestRun(): Promise<LatestRun> {
   return { reportId, log: [`Run ${runId}:`, ...lines].join("\n") };
 }
 
-const nothingToReport = "Stopped before any step was recorded, so there is no new report. Any report linked here is from an earlier run.";
-
-/** Reports what a stopped run did. `full` adds the voicemail and Discord, which take longer. */
-async function reportStopped(full: boolean, since: number): Promise<string> {
-  const run = await stoppedRun(projectDir, since);
-  if (run === null) return nothingToReport;
-  if (full) await finish(run.runId, run.runDir);
-  else sayReport(run.runId, await writeReport(run.runDir));
-  return `Report written for run ${run.runId}. If the run had not finished, starting again continues it.`;
-}
-
-/**
- * Ctrl+C or a closed window: write what the log holds and leave at once, before the
- * interrupted Tirion run can be recorded as a failed attempt.
- */
-function reportOnInterrupt(): void {
-  for (const signal of ["SIGINT", "SIGBREAK", "SIGHUP"] as const) {
-    process.once(signal, () => {
-      const since = Date.now() - process.uptime() * 1000;
-      void reportStopped(false, since).then(say).finally(() => process.exit(130));
-    });
-  }
-}
+/** The page's Stop has time for the voicemail and Discord; Ctrl+C writes the page only. */
+const writeFull = (run: StoppedRun): Promise<void> => finish(run.runId, run.runDir);
+const writePage = async (run: StoppedRun): Promise<void> => { sayReport(run.runId, await writeReport(run.runDir)); };
 
 function serveUi(config: NightConfig, available: TirionModels | null): void {
   const cli = fileURLToPath(import.meta.url);
@@ -177,7 +157,7 @@ function serveUi(config: NightConfig, available: TirionModels | null): void {
       ...(model === "" ? [] : ["--model", model])
     ],
     projectDir,
-    (startedAt) => reportStopped(true, startedAt)
+    (startedAt) => reportStopped(projectDir, startedAt, writeFull)
   );
   const byMode = withModels(config, available);
   const tirion = available === null ? {} : {
@@ -229,7 +209,7 @@ async function night(command: string | undefined, config: NightConfig, values: C
   const repoDir = path.join(dataDir, "work", "target");
   await ensureClone(config, repoDir);
   say(`Night shift starting in ${mode} mode. Events are written under ${path.join(dataDir, "runs")}.`);
-  reportOnInterrupt();
+  onInterrupt((since) => reportStopped(projectDir, since, writePage), say);
   const result = await runNight({
     config,
     services: createServices(config, repoDir),

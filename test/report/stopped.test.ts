@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { stoppedRun } from "../../src/ui/stopped.js";
+import { onInterrupt, reportStopped, stoppedRun, type Interruptible } from "../../src/ui/stopped.js";
 import { removeTempFolders, tempFolder } from "../worker/support.js";
 
 afterEach(removeTempFolders, 60_000);
@@ -30,6 +30,32 @@ describe("what a stop leaves to report", () => {
     expect(await stoppedRun(await world(false, true), after)).toMatchObject({ runId: "r" });
     expect(await stoppedRun(await world(true, true), before)).toMatchObject({ runId: "r" });
     expect(await stoppedRun(await world(true, true), after)).toBeNull();
+  });
+
+  it("says a report was written only when one was", async () => {
+    const written: string[] = [];
+    const write = (run: { runId: string }): Promise<void> => { written.push(run.runId); return Promise.resolve(); };
+    expect(await reportStopped(await world(false, false), before, write)).toContain("there is no new report");
+    expect(written).toEqual([]);
+    expect(await reportStopped(await world(false, true), before, write)).toContain("Report written for run r");
+    expect(written).toEqual(["r"]);
+  });
+
+  it("reports on each way of interrupting, then exits", async () => {
+    const listeners = new Map<string, () => void>();
+    const seen: string[] = [];
+    const exited = new Promise<number>((resolve) => {
+      const host: Interruptible = {
+        once: (signal: NodeJS.Signals, listener: () => void): unknown => listeners.set(signal, listener),
+        uptime: (): number => 5,
+        exit: resolve
+      };
+      onInterrupt((since) => Promise.resolve(since < Date.now() ? "said" : ""), (text) => { seen.push(text); }, host);
+    });
+    expect([...listeners.keys()]).toEqual(["SIGINT", "SIGBREAK", "SIGHUP"]);
+    listeners.get("SIGINT")?.();
+    expect(await exited).toBe(130);
+    expect(seen).toEqual(["said"]);
   });
 
   it("has nothing when no step was recorded or no run was started", async () => {
