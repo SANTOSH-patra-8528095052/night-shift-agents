@@ -105,6 +105,7 @@ From the logs in `runs/`, all on the one sandbox repo:
 | `2026-12-20-2` | 1 PR passed the gate (`PROPOSE`, since merged), 2 refused | $0.055 |
 | `2026-12-20-3` | That fix confirmed gone from `main`, 2 refused | none |
 | `2026-12-21` | 2 refused | none |
+| `2026-12-21-2` | 2 refused, summary sent to Discord | none |
 
 ## Limits
 
@@ -112,7 +113,7 @@ From the logs in `runs/`, all on the one sandbox repo:
 - Real runs so far fixed one `PROPOSE` issue. `AUTO` fixes need the sandbox profile to activate unused-import rules.
 - Gate polling is limited (`gate.maxPolls`); no gate result for the pushed commit counts as a failed attempt.
 - Cost estimates are rough.
-- Windows is the tested platform. Discord is tested with a fake only. Piper and ffmpeg have made real audio (`runs/2026-12-20-2/report.mp3`).
+- Windows is the tested platform. A real Discord webhook has accepted a run summary (`demo-logs/night-run-discord.log`). Piper and ffmpeg have made real audio (`runs/2026-12-20-2/report.mp3`).
 - The pull-the-plug test uses fakes for SonarQube, GitHub and Tirion. A kill during a real job has not been tried.
 - The 6-hour unattended run has not been done.
 

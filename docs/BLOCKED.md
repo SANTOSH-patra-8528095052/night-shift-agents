@@ -2,13 +2,7 @@
 
 Things that wait on a person, as of 21 Dec 2026. Each says what to do. Nothing here was worked around.
 
-## Your morning step
-
-| # | Item | What you must do | Why it is held |
-|---|---|---|---|
-| 1 | `SONAR_TOKEN` | Optional. Create it at sonarcloud.io, My Account, Security, then set it as a Windows user environment variable. Never paste it in chat | Reads work without it. A token only raises rate limits |
-| 2 | `DISCORD_WEBHOOK_URL` | Set it as a Windows user environment variable (channel settings, Integrations, Webhooks, New Webhook, Copy URL) | Discord delivery is built and tested with a fake until then |
-| 3 | Merge the `final/overnight` pull request | Review and merge it | Agents never merge |
+`SONAR_TOKEN` and `DISCORD_WEBHOOK_URL` are set, and `final/overnight` is merged.
 
 ## Still open
 
