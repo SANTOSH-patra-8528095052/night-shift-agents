@@ -39,6 +39,8 @@ Design choices made while building, with the reason. Newest at the bottom.
 - The narrator reads only `events.jsonl`. The run's project, mode and budget are therefore written into events (`start run`, `resume run`, `finish run`).
 - A fix is called "fix awaiting confirmation" until a later night sees its PR merged and the issue gone from main (`confirm fix`).
 
+- `npm run report` narrates too, not only a night run. Piper writes WAV only, so `ffmpeg` makes the MP3; if either is missing there is a script and no audio. The voice stays outside `runs/` and is found through `PIPER_VOICE_DIR`.
+
 ## Omega checks
 
 - `omega.eval.json`, `omega.simulation.json` and `.omega/framework/` were generated for a placeholder agent and could only check for `Echo:`. They are removed. `omega eval` can only drive the echo model, which cannot run our rule-based agents, so the real evals are the vitest suite and `npm run plug-test`. `npm run validate` checks both agent specs and the workflow with the Omega CLI.

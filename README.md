@@ -51,6 +51,8 @@ npm run night -- --mode balanced --hours 6 --every 30  # the 6-hour unattended r
 npm run report -- 2026-12-22                           # re-render a run's report
 ```
 
+For the voicemail audio, install Piper (`pip install piper-tts`) and `ffmpeg`, download the voice (`python -m piper.download_voices en_GB-alan-medium`), and set `PIPER_VOICE_DIR` to the folder it was saved in. Without them the run still writes `script.txt`.
+
 Keep the PC awake and plugged in. Output goes to `runs/<date>/`: `events.jsonl`, `queue.json`, `budget.json`, `report.html`, `script.txt` (and `report.mp3` when Piper is installed). Only one night shift runs at a time (`state/night.lock`).
 
 ### Modes and budget
@@ -93,12 +95,25 @@ Drop a file in `adapters/`; nothing else changes.
 
 Only `typescript.json` ships and is exercised. With no matching adapter the run refuses to start and names the missing file.
 
+## Results so far
+
+From the logs in `runs/`, all on the one sandbox repo:
+
+| Run | Result | Reported Tirion cost |
+|---|---|---|
+| `2026-12-20` | 1 issue quarantined, 2 refused | $0.113 |
+| `2026-12-20-2` | 1 PR passed the gate (`PROPOSE`, since merged), 2 refused | $0.055 |
+| `2026-12-20-3` | That fix confirmed gone from `main`, 2 refused | none |
+| `2026-12-21` | 2 refused | none |
+
 ## Limits
 
 - Exercised on one TypeScript sandbox repo.
 - Real runs so far fixed one `PROPOSE` issue. `AUTO` fixes need the sandbox profile to activate unused-import rules.
 - Gate polling is limited (`gate.maxPolls`); no gate result for the pushed commit counts as a failed attempt.
 - Cost estimates are rough.
-- Windows is the tested platform. Discord and Piper are tested with fakes only.
+- Windows is the tested platform. Discord is tested with a fake only. Piper and ffmpeg have made real audio (`runs/2026-12-20-2/report.mp3`).
+- The pull-the-plug test uses fakes for SonarQube, GitHub and Tirion. A kill during a real job has not been tried.
+- The 6-hour unattended run has not been done.
 
 See also `docs/DECISIONS.md`, `docs/BLOCKED.md`, `docs/AUDIT.md`, `CONTRACTS.md`. Licence: MIT.

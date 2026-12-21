@@ -1,0 +1,17 @@
+# started 2026-12-21T06:43:15.7855758+05:30 at commit 96a43be: npm run plug-test
+
+> plug-test
+> tsx scripts/plug-test.ts
+
+pulled the plug at handoff
+pulled the plug at claim
+pulled the plug at tirion-running
+pulled the plug at patch
+pulled the plug at test
+pulled the plug at publish:pr-reserved
+pulled the plug at publish:pr-created
+pulled the plug at publish
+pulled the plug at gate
+pulled the plug at ready
+plug-test OK: 10 kills, 33 events, no finished step repeated, 2 PRs across 2 nights (SonarQube, GitHub and Tirion are fakes; git and Omega are real)
+# finished 2026-12-21T06:45:43.4887484+05:30 exit 0
