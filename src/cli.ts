@@ -28,7 +28,7 @@ import { runCommand } from "./worker/process.js";
 import { createPullRequests } from "./worker/pullRequests.js";
 import { runTests } from "./worker/testRunner.js";
 import { createTirionRunner } from "./worker/tirionRunner.js";
-import { loadUserVariables } from "./worker/userEnv.js";
+import { applySettings } from "./worker/settings.js";
 
 const projectDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -167,10 +167,8 @@ async function main(): Promise<void> {
   const { values, positionals } = parseCli(rest);
   // Runs, state and the clone always live in this project, never in a folder from the command line.
   const dataDir = projectDir;
-  // Values already set win, then .env, then what Windows has saved for the user.
   const envFile = path.join(projectDir, ".env");
-  if (existsSync(envFile)) process.loadEnvFile(envFile);
-  await loadUserVariables();
+  applySettings(existsSync(envFile) ? await readFile(envFile, "utf8") : "");
   if (command === "report") return report(dataDir, positionals[0]);
   const config = await loadConfig(path.resolve(values.config ?? path.join(projectDir, "config", "night.json")));
   if (command === "ui") {
