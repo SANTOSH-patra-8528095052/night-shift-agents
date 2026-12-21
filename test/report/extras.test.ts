@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { AgentEvent } from "../../src/core/events.js";
-import { notifyDiscord } from "../../src/report/discord.js";
+import { headline, notifyDiscord } from "../../src/report/discord.js";
 import { buildReport } from "../../src/report/model.js";
 import { episodeTitle, panelSet, renderSitcom } from "../../src/report/sitcom.js";
 import { createPiper, voicemailScript, writeVoicemail } from "../../src/report/voicemail.js";
@@ -120,6 +120,14 @@ describe("a stopped run", () => {
     expect(stopped.wallet).toContain("has not finished");
     expect(renderSitcom(stopped)).not.toContain("<meter");
     expect(buildReport("r", [started, ev({ action: "finish run", change: "Done" })], 0).stopped).toBe(false);
+  });
+
+  it("marks the Discord headline as stopped before finishing and still gives the tally", () => {
+    const report = buildReport("r", [ev({ action: "start run", change: "Started" }), ...good], 0);
+    expect(headline(report, "p")).toBe(
+      "Night Shift r (stopped before finishing): 1 fixed, 1 refused, 0 doghoused, 0 deferred.\n" +
+        "Report (opens on the PC that ran it, with npm run ui): p"
+    );
   });
 });
 

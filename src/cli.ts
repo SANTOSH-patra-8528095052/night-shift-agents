@@ -8,17 +8,12 @@ import { loadConfig, type NightConfig } from "./agents/config.js";
 import { withModels } from "./agents/models.js";
 import { runDirFor, type NightServices } from "./agents/context.js";
 import { runNight } from "./agents/night.js";
-import { byRisk } from "./agents/planner.js";
-import { loadAdapter } from "./core/adapter.js";
-import { estimateFileTokens, isModeName } from "./core/budget.js";
-import { loadCoverage } from "./core/coverage.js";
+import { countAtStart, createEstimator } from "./agents/estimate.js";
+import { isModeName } from "./core/budget.js";
 import { openEventLog } from "./core/eventLog.js";
 import { readJsonIfPresent } from "./core/jobStore.js";
-import { openPrLedger } from "./core/prLedger.js";
-import { triage } from "./core/triage.js";
 import { notifyDiscord } from "./report/discord.js";
 import { buildReport } from "./report/model.js";
-import type { Scenario } from "./report/modes.js";
 import { writeReport } from "./report/write.js";
 import { createSonarClient } from "./sonar/client.js";
 import { reportLink, uiPort } from "./ui/link.js";
@@ -102,38 +97,6 @@ async function report(dataDir: string, runId: string | undefined): Promise<void>
   sayReport(runId, await writeReport(runDirFor(dataDir, runId), voice));
 }
 
-/**
- * Tonight's open issues, priced without changing anything: the clone and the coverage are
- * whatever the last run left, so this is safe while a night shift is working.
- */
-async function openScenario(config: NightConfig): Promise<Scenario> {
-  const repoDir = path.join(projectDir, "work", "target");
-  await ensureClone(config, repoDir);
-  const adapter = await loadAdapter(path.join(projectDir, "adapters"), repoDir);
-  const coverage = await loadCoverage(repoDir, adapter.coverage);
-  const ledger = await openPrLedger(path.join(projectDir, "state", "pr-ledger.json"));
-  const open = await createServices(config, repoDir).sonar.fetchOpenIssues(config.sonar.projectKey);
-  const sorted = open
-    .filter((issue) => ledger.get(issue.key) === null)
-    .map((issue) => ({
-      filePath: issue.component,
-      bucket: triage({
-        issue,
-        hasCoverage: coverage.hasCoverage(issue.component),
-        sensitivePaths: adapter.sensitivePaths,
-        ruleOverrides: adapter.ruleOverrides
-      }).bucket
-    }))
-    .toSorted(byRisk);
-  const jobs = [];
-  for (const { bucket, filePath } of sorted) {
-    if (bucket === "REFUSE") continue;
-    jobs.push({ bucket, fileTokens: estimateFileTokens(await readFile(path.join(repoDir, filePath), "utf8")) });
-  }
-  const note = `${String(open.length)} open issues in SonarQube now, ${String(jobs.length)} safe to fix.`;
-  return { note, jobs };
-}
-
 /** The last few things the current run wrote to its event log, and its report once there is one. */
 async function latestRun(): Promise<LatestRun> {
   const pointer = await readJsonIfPresent(path.join(projectDir, "state", "current-run.json"));
@@ -167,12 +130,16 @@ function serveUi(config: NightConfig, available: TirionModels | null): void {
       withModel: (id: string): NightConfig => withModels(config, available, id)
     }
   };
+  const repoDir = path.join(projectDir, "work", "estimate");
+  const places = { dataDir: projectDir, adaptersDir: path.join(projectDir, "adapters"), repoDir };
+  const prepare = (): Promise<void> => ensureClone(config, repoDir);
+  const openScenario = createEstimator({ config, services: createServices(config, repoDir), ...places, prepare });
   const server = createUiServer({
     modes: byMode.modes,
     rates: byMode.rates,
     ...tirion,
     runner,
-    openScenario: () => openScenario(config),
+    openScenario,
     latest: latestRun,
     runsDir: path.join(projectDir, "runs")
   });
@@ -180,7 +147,10 @@ function serveUi(config: NightConfig, available: TirionModels | null): void {
     process.stderr.write(`Cannot open the control page on port ${String(uiPort)}: ${error.message}. Is it already running?\n`);
     process.exitCode = 1;
   });
-  server.listen(uiPort, "127.0.0.1", () => { say(`Control page: http://127.0.0.1:${String(uiPort)}  (Ctrl+C to close)`); });
+  server.listen(uiPort, "127.0.0.1", () => {
+    say(`Control page: http://127.0.0.1:${String(uiPort)}  (Ctrl+C to close)`);
+    void countAtStart(openScenario, say);
+  });
 }
 
 async function main(): Promise<void> {
