@@ -83,5 +83,5 @@ ${card(report, "What I Actually Did", withOutcome(report, "ready", "confirmed"))
 ${card(report, "What I Wouldn't Touch", withOutcome(report, "refused"))}
 ${card(report, "Your Problem Now", rest)}
 ${card(report, "Already handled", withOutcome(report, "skipped"))}
-<section><h2>Full timeline</h2><ol>${report.entries.map((e) => `<li><code>${escapeHtml(e.stepId)}</code> ${stamps[e.outcome]} — ${escapeHtml(e.edit ?? e.summary)}</li>`).join("")}</ol></section>`;
+<section><h2>Full timeline</h2><ol>${[...report.entries].sort((a, b) => a.stepId.localeCompare(b.stepId, "en", { numeric: true })).map((e) => `<li><code>${escapeHtml(e.stepId)}</code> ${stamps[e.outcome]} — ${escapeHtml(e.edit ?? e.summary)}</li>`).join("")}</ol></section>`;
 }

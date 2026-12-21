@@ -52,6 +52,10 @@ describe("sitcom report", () => {
     const html = renderSitcom(report);
     expect(html).toContain("[FILE: src/app.ts • RULE: r:4");
     expect(html).toContain("[RULE: r:3");
+    const late = ev({ action: "mark ready", issueKey: "A", stepId: "S-101" });
+    const early = ev({ action: "mark ready", issueKey: "B", stepId: "S-99" });
+    const timeline = renderSitcom(buildReport("r", [late, early], 0)).split("Full timeline")[1] ?? "";
+    expect(timeline.indexOf("S-99")).toBeLessThan(timeline.indexOf("S-101"));
   });
 });
 
