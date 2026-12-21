@@ -59,6 +59,22 @@ describe("sitcom report", () => {
   });
 });
 
+describe("handover", () => {
+  it("lists a PR waiting for a person once, under Get the Boss, and offers audio only when there is some", () => {
+    const report = buildReport("r", [
+      ev({ action: "triage issue", issueKey: "P", ruleId: "r:6", change: "PROPOSE a.ts r:6 | logic" }),
+      ev({ action: "mark ready", issueKey: "P", prUrl: "https://g.test/pull/1" })
+    ], 0);
+    const html = renderSitcom(report);
+    expect(html).toContain("What I Actually Did (0)");
+    expect(html).toContain("Your Problem Now (1)");
+    expect(html).toContain("GET THE BOSS");
+    expect(html).not.toContain("<audio");
+    expect(page(report, true)).toContain('src="report.mp3"');
+    expect(renderSitcom(buildReport("r", good, 0))).not.toContain("GET THE BOSS");
+  });
+});
+
 describe("voicemail and discord", () => {
   it("writes a script from the report and survives a missing synthesizer", async () => {
     const dir = await tempFolder();
