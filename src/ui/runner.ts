@@ -6,7 +6,8 @@ import { killTree, redactSecrets } from "../worker/process.js";
 export interface Runner {
   running(): boolean;
   /** False when a run started here is still working. */
-  start(mode: ModeName, hours: 0 | 6): boolean;
+  /** An empty model lets the mode pick. */
+  start(mode: ModeName, hours: 0 | 6, model: string): boolean;
   /** Stops the process tree. The night can be resumed, as after a pulled plug. */
   stop(): void;
   output(): string;
@@ -14,18 +15,41 @@ export interface Runner {
 
 const keptCharacters = 4000;
 
+/** A stopped process cannot write its own report, so it is written here. */
+async function reportAfterStop(afterStop: () => Promise<void>, add: (text: string) => void): Promise<void> {
+  add("Stopped. Writing the report of what was done...\n");
+  try {
+    await afterStop();
+    add("Report ready. Start again to continue the run.\n");
+  } catch (error) {
+    add(`Could not write the report: ${error instanceof Error ? error.message : String(error)}\n`);
+  }
+}
+
 /** Starts the same command a terminal would, one at a time and without a shell. */
-export function createRunner(command: (mode: ModeName, hours: 0 | 6) => readonly [string, ...string[]], cwd: string): Runner {
+export function createRunner(
+  command: (mode: ModeName, hours: 0 | 6, model: string) => readonly [string, ...string[]],
+  cwd: string,
+  afterStop: () => Promise<void> = () => Promise.resolve()
+): Runner {
   let child: ChildProcess | null = null;
+  let stopping = false;
   let output = "";
   const add = (chunk: Buffer | string): void => {
     output = (output + String(chunk)).slice(-keptCharacters);
   };
+  // The runner stays busy until a stopped run has its report.
+  const ended = async (code: number | null): Promise<void> => {
+    add(`Ended with exit code ${String(code)}\n`);
+    if (stopping) await reportAfterStop(afterStop, add);
+    child = null;
+  };
   return {
     running: () => child !== null,
-    start(mode: ModeName, hours: 0 | 6): boolean {
+    start(mode: ModeName, hours: 0 | 6, model: string): boolean {
       if (child !== null) return false;
-      const [file, ...args] = command(mode, hours);
+      stopping = false;
+      const [file, ...args] = command(mode, hours, model);
       const started = spawn(file, args, { cwd, shell: false, windowsHide: true, detached: process.platform !== "win32" });
       child = started;
       output = "";
@@ -36,13 +60,14 @@ export function createRunner(command: (mode: ModeName, hours: 0 | 6) => readonly
         child = null;
       });
       started.on("close", (code) => {
-        add(`Ended with exit code ${String(code)}\n`);
-        child = null;
+        void ended(code);
       });
       return true;
     },
     stop(): void {
-      if (child !== null) killTree(child);
+      if (child === null) return;
+      stopping = true;
+      killTree(child);
     },
     output: () => redactSecrets(output)
   };

@@ -45,6 +45,7 @@ const uiOptions: UiOptions = {
   modes,
   rates,
   runsDir,
+  tirion: { provider: "plan", models: [{ id: "big", outputUsdPerMtok: 20 }], withModel: () => ({ modes, rates }) },
   runner: {
     running: () => started.length > 0,
     start: (mode, hours) => started.push(`${mode} ${String(hours)}`) === 1,
@@ -78,6 +79,11 @@ describe("the control page", () => {
     expect(own).toContain("3 to fix · 1 deferred");
     expect(own).toContain("npm run night -- --mode thrifty --hours 6 --every 30</pre>");
     expect(await page("/?night=busy&mode=nonsense")).toContain("npm run night -- --mode balanced</pre>");
+    expect(own).toContain("Models listed by Tirion for plan.");
+    expect(own).toContain("big · est. $");
+    expect(await page("/")).toContain("big · $20/M output");
+    expect(await page("/?night=small&model=big")).toContain("npm run night -- --mode balanced --model big</pre>");
+    expect(await page("/?night=small&model=other")).toContain("npm run night -- --mode balanced</pre>");
   });
 
   it("acts only with the page's token, a known mode and this computer's address", async () => {
@@ -95,6 +101,29 @@ describe("the control page", () => {
     expect(started[0]).toBe("thrifty 6");
     expect((await post("/stop", { token })).status).toBe(303);
     expect(stopped).toBe(1);
+  });
+});
+
+describe("projected cost", () => {
+  const priced = createUiServer(uiOptions);
+  let base = "";
+  const page = async (route: string): Promise<string> => (await fetch(`${base}/?night=custom&auto=3&propose=1&tokens=10&${route}`)).text();
+
+  beforeAll(async () => {
+    await new Promise<void>((resolve) => priced.listen(0, "127.0.0.1", resolve));
+    base = `http://127.0.0.1:${String((priced.address() as AddressInfo).port)}`;
+  });
+  afterAll(() => { priced.close(); });
+
+  it("shows every mode together, and what a longer run may spend", async () => {
+    const once = await page("mode=thrifty");
+    expect(once).toContain("<b>Thrifty (token saver) $0.30</b> · Balanced $1.20 · Overdrive $3.60");
+    expect(once).toContain("at most $0.30");
+    expect(once).toContain("Thrifty leaves logic changes");
+    const long = await page("mode=thrifty&hours=6");
+    expect(long).toContain("at most $1.00");
+    expect(long).toContain("cost the same over 6 hours");
+    expect(await page("model=big")).toContain("With one model chosen");
   });
 });
 
@@ -132,12 +161,18 @@ describe("the runner", () => {
   };
 
   it("runs one command at a time, keeps its output and can stop it", async () => {
-    const runner = createRunner((mode) => [process.execPath, "-e", `console.log("${mode}"); setInterval(() => {}, 1000)`], process.cwd());
-    expect(runner.start("thrifty", 0)).toBe(true);
-    expect(runner.start("thrifty", 0)).toBe(false);
-    await until(() => runner.output().includes("thrifty"));
+    let reports = 0;
+    const runner = createRunner(
+      (mode, _hours, model) => [process.execPath, "-e", `console.log("${mode} ${model}"); setInterval(() => {}, 1000)`],
+      process.cwd(),
+      () => { reports += 1; return Promise.resolve(); }
+    );
+    expect(runner.start("thrifty", 0, "gemini")).toBe(true);
+    expect(runner.start("thrifty", 0, "gemini")).toBe(false);
+    await until(() => runner.output().includes("thrifty gemini"));
     runner.stop();
     await until(() => !runner.running());
-    expect(runner.output()).toContain("Ended with exit code");
+    expect(runner.output()).toContain("Report ready");
+    expect(reports).toBe(1);
   }, 30_000);
 });

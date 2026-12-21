@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 import { loadConfig, type NightConfig } from "./agents/config.js";
+import { withModels } from "./agents/models.js";
 import { runDirFor, type NightServices } from "./agents/context.js";
 import { runNight } from "./agents/night.js";
 import { byRisk } from "./agents/planner.js";
@@ -27,13 +28,14 @@ import { createGitOps } from "./worker/gitOps.js";
 import { runCommand } from "./worker/process.js";
 import { createPullRequests } from "./worker/pullRequests.js";
 import { runTests } from "./worker/testRunner.js";
+import { readTirionModels, type TirionModels } from "./worker/tirionModels.js";
 import { createTirionRunner } from "./worker/tirionRunner.js";
 import { applySettings } from "./worker/settings.js";
 
 const projectDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const usage = `Usage:
-  npm run night -- [--mode thrifty|balanced|overdrive] [--hours 6] [--every 30] [--config file]
+  npm run night -- [--mode thrifty|balanced|overdrive] [--model id] [--hours 6] [--every 30] [--config file]
   npm run report -- <run date>
   npm run ui
 `;
@@ -79,6 +81,7 @@ function parseCli(argv: string[]): ReturnType<typeof parseArgs<{ allowPositional
 
 const options = {
   mode: { type: "string" },
+  model: { type: "string" },
   hours: { type: "string" },
   every: { type: "string" },
   config: { type: "string" }
@@ -141,15 +144,58 @@ async function latestRun(): Promise<LatestRun> {
   return { reportId, log: [`Run ${runId}:`, ...lines].join("\n") };
 }
 
-function serveUi(config: NightConfig): void {
+/** A run that was started and never finished, or null. */
+async function unfinishedRun(): Promise<{ runId: string; runDir: string } | null> {
+  const pointer = await readJsonIfPresent(path.join(projectDir, "state", "current-run.json"));
+  const { runId, finished } = (pointer ?? {}) as { runId?: unknown; finished?: unknown };
+  if (typeof runId !== "string" || finished === true) return null;
+  const runDir = runDirFor(projectDir, runId);
+  return existsSync(path.join(runDir, "events.jsonl")) ? { runId, runDir } : null;
+}
+
+/** Reports what a stopped run did. `full` adds the voicemail and Discord, which take longer. */
+async function reportStopped(full: boolean): Promise<void> {
+  const run = await unfinishedRun();
+  if (run === null) return;
+  if (full) await finish(run.runId, run.runDir);
+  else sayReport(run.runId, await writeReport(run.runDir));
+  say("The run had not finished. Run the same command again to continue it.");
+}
+
+/**
+ * Ctrl+C or a closed window: write what the log holds and leave at once, before the
+ * interrupted Tirion run can be recorded as a failed attempt.
+ */
+function reportOnInterrupt(): void {
+  for (const signal of ["SIGINT", "SIGBREAK", "SIGHUP"] as const) {
+    process.once(signal, () => {
+      void reportStopped(false).finally(() => process.exit(130));
+    });
+  }
+}
+
+function serveUi(config: NightConfig, available: TirionModels | null): void {
   const cli = fileURLToPath(import.meta.url);
   const runner = createRunner(
-    (mode, hours) => [process.execPath, ...process.execArgv, cli, "run", "--mode", mode, "--hours", String(hours)],
-    projectDir
+    (mode, hours, model) => [
+      process.execPath, ...process.execArgv, cli, "run", "--mode", mode, "--hours", String(hours),
+      ...(model === "" ? [] : ["--model", model])
+    ],
+    projectDir,
+    () => reportStopped(true)
   );
+  const byMode = withModels(config, available);
+  const tirion = available === null ? {} : {
+    tirion: {
+      provider: available.provider,
+      models: available.models,
+      withModel: (id: string): NightConfig => withModels(config, available, id)
+    }
+  };
   const server = createUiServer({
-    modes: config.modes,
-    rates: config.rates,
+    modes: byMode.modes,
+    rates: byMode.rates,
+    ...tirion,
     runner,
     openScenario: () => openScenario(config),
     latest: latestRun,
@@ -171,11 +217,12 @@ async function main(): Promise<void> {
   applySettings(existsSync(envFile) ? await readFile(envFile, "utf8") : "");
   if (command === "report") return report(dataDir, positionals[0]);
   const config = await loadConfig(path.resolve(values.config ?? path.join(projectDir, "config", "night.json")));
+  const available = await readTirionModels(config.tirion.executable, projectDir);
   if (command === "ui") {
-    serveUi(config);
+    serveUi(config, available);
     return;
   }
-  await night(command, config, values, dataDir);
+  await night(command, withModels(config, available, values.model), values, dataDir);
 }
 
 async function night(command: string | undefined, config: NightConfig, values: CliValues, dataDir: string): Promise<void> {
@@ -187,6 +234,7 @@ async function night(command: string | undefined, config: NightConfig, values: C
   const repoDir = path.join(dataDir, "work", "target");
   await ensureClone(config, repoDir);
   say(`Night shift starting in ${mode} mode. Events are written under ${path.join(dataDir, "runs")}.`);
+  reportOnInterrupt();
   const result = await runNight({
     config,
     services: createServices(config, repoDir),
@@ -203,7 +251,7 @@ async function night(command: string | undefined, config: NightConfig, values: C
 /** Renders the morning report, then the voicemail and the Discord message when they are set up. */
 async function finish(runId: string, runDir: string): Promise<void> {
   const file = await writeReport(runDir, voice);
-  say(`Run ${runId} finished.`);
+  say(`Run ${runId}: report ready.`);
   sayReport(runId, file);
   const audio = existsSync(path.join(runDir, "report.mp3")) ? path.join(runDir, "report.mp3") : null;
   const { events, skippedLines } = await openEventLog(runDir).read();

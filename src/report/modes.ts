@@ -25,6 +25,15 @@ export interface Choice {
   readonly auto: number;
   readonly propose: number;
   readonly tokens: number;
+  /** One model for everything, or empty to let each mode pick its own. */
+  readonly model: string;
+}
+
+/** What Tirion says it can use. No provider means it could not say. */
+export interface Offer {
+  readonly provider: string | null;
+  /** Each model with what tonight would cost on it, or its list price. */
+  readonly models: ReadonlyArray<{ readonly id: string; readonly label: string }>;
 }
 
 const modeTitles: Readonly<Record<ModeName, string>> = {
@@ -40,7 +49,7 @@ export function exampleJobs(auto: number, propose: number, fileTokens: number): 
 
 function select(label: string, name: string, chosen: string, choices: Readonly<Record<string, string>>): string {
   const options = Object.entries(choices)
-    .map(([value, text]) => `<option value="${value}"${value === chosen ? " selected" : ""}>${escapeHtml(text)}</option>`)
+    .map(([value, text]) => `<option value="${escapeHtml(value)}"${value === chosen ? " selected" : ""}>${escapeHtml(text)}</option>`)
     .join("");
   return `<label>${label}<select name="${name}">${options}</select></label>`;
 }
@@ -49,14 +58,43 @@ function numberBox(label: string, name: string, value: number): string {
   return `<label>${label}<input type="number" name="${name}" min="0" value="${String(value)}"></label>`;
 }
 
-function picker(choice: Choice): string {
+function picker(choice: Choice, offer: Offer): string {
   const own = choice.night === "custom"
     ? numberBox("AUTO issues", "auto", choice.auto) + numberBox("PROPOSE issues", "propose", choice.propose) +
       numberBox("Tokens per file", "tokens", choice.tokens) + "<button>Update</button>"
     : "<noscript><button>Update</button></noscript>";
+  const models: Record<string, string> = { "": "Set by mode" };
+  for (const { id, label } of offer.models) models[id] = label;
+  const source = offer.provider === null
+    ? "Tirion's models could not be read; using config/night.json."
+    : `Models listed by Tirion for ${offer.provider}. Costs use catalog prices; a subscription plan may not bill per token.`;
   return `<form class="pick" method="get" action="/">${select("Issues", "night", choice.night, nightNames)}
+${select("Model", "model", choice.model, models)}
 ${select("Mode", "mode", choice.mode, modeTitles)}
-${select("Length", "hours", String(choice.hours), { "0": "One pass", "6": "6 hours" })}${own}</form>`;
+${select("Length", "hours", String(choice.hours), { "0": "One pass", "6": "6 hours" })}${own}</form>
+<p class="note">${escapeHtml(source)}</p>`;
+}
+
+/** All three modes side by side, so what a change of mode does is seen at once. */
+function compare(choice: Choice, scenario: Scenario, modes: Modes, rates: Readonly<Record<string, ModelRate>>): string {
+  const names: readonly ModeName[] = ["thrifty", "balanced", "overdrive"];
+  const items = names.map((mode) => {
+    const text = `${modeTitles[mode]} $${project(scenario.jobs, mode, modes, rates).costUsd.toFixed(2)}`;
+    return mode === choice.mode ? `<b>${text}</b>` : text;
+  });
+  return `<p class="note">${items.join(" · ")}</p>`;
+}
+
+/** Why a figure may be zero, or stay put when a dropdown changes. */
+function reasons(choice: Choice, scenario: Scenario, modes: Modes): string {
+  const { propose, capUsd } = modes[choice.mode];
+  const list: string[] = [];
+  if (!propose && scenario.jobs.some((job) => job.bucket === "PROPOSE")) list.push("Thrifty leaves logic changes for another night.");
+  if (choice.hours > 0) {
+    list.push(`The same issues cost the same over ${String(choice.hours)} hours; new ones can take the run up to the $${capUsd.toFixed(2)} cap.`);
+  }
+  if (choice.model !== "") list.push("With one model chosen, a fix costs the same in every mode; tries and cap differ.");
+  return list.map((reason) => `<p>${reason}</p>`).join("");
 }
 
 function estimate(choice: Choice, scenario: Scenario, modes: Modes, rates: Readonly<Record<string, ModelRate>>): string {
@@ -70,19 +108,22 @@ function estimate(choice: Choice, scenario: Scenario, modes: Modes, rates: Reado
     `Largest file: ${config.maxFileTokens.toLocaleString("en-US")} tokens`,
     "Costs are estimates from the rates in config/night.json, not bills"
   ];
-  return `<section class="box"><p class="cost">$${result.costUsd.toFixed(2)} <span>estimated, at most $${result.worstUsd.toFixed(2)}</span></p>
+  return `<section class="box"><p class="cost">$${result.costUsd.toFixed(2)} <span>estimated, at most $${(choice.hours > 0 ? config.capUsd : result.worstUsd).toFixed(2)}</span></p>
+${compare(choice, scenario, modes, rates)}
 <p>${String(result.attempted)} to fix · ${String(result.deferred)} deferred${result.downshifted ? " · downshifts at 80%" : ""}</p>
+${reasons(choice, scenario, modes)}
 <p class="note">${escapeHtml(scenario.note)}</p>
 <details><summary>Mode settings</summary><ul>${facts.map((fact) => `<li>${escapeHtml(fact)}</li>`).join("")}</ul></details></section>`;
 }
 
 /** The start button, with the terminal command that does the same thing beneath it. */
 function startForm(choice: Choice, token: string): string {
-  const flags = choice.hours === 0 ? "" : ` --hours ${String(choice.hours)} --every 30`;
+  const model = choice.model === "" ? "" : ` --model ${choice.model}`;
+  const flags = choice.hours === 0 ? model : `${model} --hours ${String(choice.hours)} --every 30`;
   return `<form class="start" method="post" action="/start"><input type="hidden" name="token" value="${escapeHtml(token)}">
-<input type="hidden" name="mode" value="${choice.mode}"><input type="hidden" name="hours" value="${String(choice.hours)}">
+<input type="hidden" name="model" value="${escapeHtml(choice.model)}"><input type="hidden" name="mode" value="${choice.mode}"><input type="hidden" name="hours" value="${String(choice.hours)}">
 <button>Start</button> <label class="tick"><input type="checkbox" required> It may open pull requests and spend money</label></form>
-<pre>npm run night -- --mode ${choice.mode}${flags}</pre>`;
+<pre>npm run night -- --mode ${choice.mode}${escapeHtml(flags)}</pre>`;
 }
 
 const style = `body{color-scheme:light dark;font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:0 auto;padding:2rem 1.25rem;background:light-dark(#f8fafc,#0f172a);color:light-dark(#1e293b,#e2e8f0)}
@@ -105,11 +146,12 @@ export function modesPage(
   scenario: Scenario,
   modes: Modes,
   rates: Readonly<Record<string, ModelRate>>,
-  token: string
+  token: string,
+  offer: Offer
 ): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Night Shift</title><style>${style}</style></head><body><main><h1>Night Shift</h1>
-${picker(choice)}
+${picker(choice, offer)}
 ${estimate(choice, scenario, modes, rates)}
 ${startForm(choice, token)}
 <iframe src="/status" title="Run status"></iframe></main>${reload}</body></html>

@@ -30,6 +30,8 @@ interface RunPointer {
   readonly runId: string;
   readonly deadline: string;
   readonly finished: boolean;
+  /** The time window asked for; zero for a single pass. */
+  readonly hours: number;
 }
 
 export interface NightResult {
@@ -70,7 +72,7 @@ function parsePointer(value: unknown): RunPointer | null {
   if (!isRecord(value)) return null;
   const { runId, deadline, finished } = value;
   if (typeof runId !== "string" || typeof deadline !== "string" || typeof finished !== "boolean") return null;
-  return { runId, deadline, finished };
+  return { runId, deadline, finished, hours: typeof value.hours === "number" ? value.hours : 0 };
 }
 
 /** Today's date, or date-2, date-3 and so on when an earlier run that day already finished. */
@@ -83,13 +85,16 @@ function freshRunId(options: NightOptions, date: string): string {
 /** Continues the unfinished run, or starts today's. */
 async function choosePointer(options: NightOptions, file: string): Promise<{ pointer: RunPointer; resumed: boolean }> {
   const saved = parsePointer(await readJsonIfPresent(file));
-  if (saved !== null && !saved.finished) return { pointer: saved, resumed: true };
   const now = options.services.now();
-  const pointer = {
-    runId: freshRunId(options, now.toISOString().slice(0, 10)),
-    deadline: new Date(now.getTime() + options.hours * 3_600_000).toISOString(),
-    finished: false
-  };
+  const deadline = new Date(now.getTime() + options.hours * 3_600_000).toISOString();
+  if (saved !== null && !saved.finished) {
+    // A stopped single pass has no time window of its own, so a timed command gives it one.
+    if (options.hours === 0 || saved.hours > 0) return { pointer: saved, resumed: true };
+    const timed = { ...saved, deadline, hours: options.hours };
+    await writeJsonAtomic(file, timed);
+    return { pointer: timed, resumed: true };
+  }
+  const pointer = { runId: freshRunId(options, now.toISOString().slice(0, 10)), deadline, finished: false, hours: options.hours };
   await writeJsonAtomic(file, pointer);
   return { pointer, resumed: false };
 }

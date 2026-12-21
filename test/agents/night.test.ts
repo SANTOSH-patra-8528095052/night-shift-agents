@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -64,6 +64,22 @@ describe("a full night", { timeout: 120_000 }, () => {
     expect(html).toContain("Fix awaiting confirmation");
     expect(html).toContain("Refused");
     expect(html).toMatch(/S-\d\d/);
+  });
+});
+
+describe("continuing a stopped run", { timeout: 120_000 }, () => {
+  it("gives a stopped single pass a time window when it is continued with --hours", async () => {
+    const pointerFile = path.join(root, "state", "current-run.json");
+    await mkdir(path.dirname(pointerFile), { recursive: true });
+    const stopped = { runId: "2026-01-02", deadline: "2026-01-02T01:00:00.000Z", finished: false };
+    await writeFile(pointerFile, JSON.stringify(stopped));
+
+    // Waiting longer than the window ends the run after one pass, as the test clock stands still.
+    await night(await start(), { hours: 6, everyMinutes: 400 });
+
+    expect(JSON.parse(await readFile(pointerFile, "utf8"))).toMatchObject({
+      runId: "2026-01-02", hours: 6, deadline: "2026-01-02T07:00:00.000Z", finished: true
+    });
   });
 });
 
