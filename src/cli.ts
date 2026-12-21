@@ -8,13 +8,12 @@ import { loadConfig, type NightConfig } from "./agents/config.js";
 import { withModels } from "./agents/models.js";
 import { runDirFor, type NightServices } from "./agents/context.js";
 import { runNight } from "./agents/night.js";
-import { createEstimator } from "./agents/estimate.js";
+import { countAtStart, createEstimator } from "./agents/estimate.js";
 import { isModeName } from "./core/budget.js";
 import { openEventLog } from "./core/eventLog.js";
 import { readJsonIfPresent } from "./core/jobStore.js";
 import { notifyDiscord } from "./report/discord.js";
 import { buildReport } from "./report/model.js";
-import type { Scenario } from "./report/modes.js";
 import { writeReport } from "./report/write.js";
 import { createSonarClient } from "./sonar/client.js";
 import { reportLink, uiPort } from "./ui/link.js";
@@ -98,22 +97,6 @@ async function report(dataDir: string, runId: string | undefined): Promise<void>
   sayReport(runId, await writeReport(runDirFor(dataDir, runId), voice));
 }
 
-/** The control page's estimate, worked out in a clone of its own. */
-function tonightsScenario(config: NightConfig): () => Promise<Scenario> {
-  const repoDir = path.join(projectDir, "work", "estimate");
-  const estimate = createEstimator({
-    config,
-    services: createServices(config, repoDir),
-    dataDir: projectDir,
-    adaptersDir: path.join(projectDir, "adapters"),
-    repoDir
-  });
-  return async () => {
-    await ensureClone(config, repoDir);
-    return estimate();
-  };
-}
-
 /** The last few things the current run wrote to its event log, and its report once there is one. */
 async function latestRun(): Promise<LatestRun> {
   const pointer = await readJsonIfPresent(path.join(projectDir, "state", "current-run.json"));
@@ -147,7 +130,10 @@ function serveUi(config: NightConfig, available: TirionModels | null): void {
       withModel: (id: string): NightConfig => withModels(config, available, id)
     }
   };
-  const openScenario = tonightsScenario(config);
+  const repoDir = path.join(projectDir, "work", "estimate");
+  const places = { dataDir: projectDir, adaptersDir: path.join(projectDir, "adapters"), repoDir };
+  const prepare = (): Promise<void> => ensureClone(config, repoDir);
+  const openScenario = createEstimator({ config, services: createServices(config, repoDir), ...places, prepare });
   const server = createUiServer({
     modes: byMode.modes,
     rates: byMode.rates,
@@ -163,12 +149,7 @@ function serveUi(config: NightConfig, available: TirionModels | null): void {
   });
   server.listen(uiPort, "127.0.0.1", () => {
     say(`Control page: http://127.0.0.1:${String(uiPort)}  (Ctrl+C to close)`);
-    // Measured now, so the first page does not wait for the target's tests.
-    say("Running the target's tests to count what is safe to fix...");
-    openScenario().then(
-      (scenario) => { say(scenario.note); },
-      (error: unknown) => { say(`Could not count the issues: ${error instanceof Error ? error.message : String(error)}`); }
-    );
+    void countAtStart(openScenario, say);
   });
 }
 

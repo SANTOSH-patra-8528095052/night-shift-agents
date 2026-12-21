@@ -19,6 +19,17 @@ export interface EstimateOptions {
   readonly adaptersDir: string;
   /** A clone used only for estimating, so a working night's clone is never touched. */
   readonly repoDir: string;
+  /** Makes sure that clone is there. */
+  readonly prepare?: () => Promise<void>;
+}
+
+/** Counts now, so the first page does not wait for the target's tests, and says what was found. */
+export function countAtStart(estimate: () => Promise<Scenario>, say: (text: string) => void): Promise<void> {
+  say("Running the target's tests to count what is safe to fix...");
+  return estimate().then(
+    (scenario) => { say(scenario.note); },
+    (error: unknown) => { say(`Could not count the issues: ${error instanceof Error ? error.message : String(error)}`); }
+  );
 }
 
 /**
@@ -31,6 +42,7 @@ export function createEstimator(options: EstimateOptions): () => Promise<Scenari
   let measured: { issues: string; coverage: Promise<CoverageReport> } | null = null;
 
   return async () => {
+    await options.prepare?.();
     const open = await services.sonar.fetchOpenIssues(config.sonar.projectKey);
     const adapter = await loadAdapter(options.adaptersDir, repoDir);
     const issues = open.map((issue) => issue.key).toSorted((a, b) => a.localeCompare(b)).join(",");

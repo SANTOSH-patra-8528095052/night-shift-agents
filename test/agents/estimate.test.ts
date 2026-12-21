@@ -1,7 +1,7 @@
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { createEstimator } from "../../src/agents/estimate.js";
+import { countAtStart, createEstimator } from "../../src/agents/estimate.js";
 import { openPrLedger } from "../../src/core/prLedger.js";
 import type { TestRequest, TestRunResult } from "../../src/worker/testRunner.js";
 import { removeTempFolders, tempFolder } from "../worker/support.js";
@@ -23,10 +23,18 @@ describe("the estimate for tonight", { timeout: 120_000 }, () => {
         return world.services.runTests(request);
       }
     };
-    const estimate = createEstimator({ ...world, services, adaptersDir: path.join(projectDir, "adapters") });
+    let prepared = 0;
+    const prepare = (): Promise<void> => { prepared += 1; return Promise.resolve(); };
+    const estimate = createEstimator({ ...world, services, adaptersDir: path.join(projectDir, "adapters"), prepare });
+    const said: string[] = [];
+    const say = (text: string): void => { said.push(text); };
 
-    await expect(estimate()).rejects.toThrow("tests fail");
+    await countAtStart(estimate, say);
+    expect(said.at(-1)).toContain("Could not count the issues");
+    expect(said.at(-1)).toContain("tests fail");
     broken = false;
+    await countAtStart(estimate, say);
+    expect(said.at(-1)).toBe("3 open issues in SonarQube now, 2 safe to fix.");
     const first = await estimate();
     expect(first.note).toBe("3 open issues in SonarQube now, 2 safe to fix.");
     expect(first.jobs.map((job) => job.bucket)).toEqual(["AUTO", "AUTO"]);
@@ -35,5 +43,6 @@ describe("the estimate for tonight", { timeout: 120_000 }, () => {
     await ledger.reserve("ISSUE-alpha");
     expect((await estimate()).jobs).toHaveLength(1);
     expect(runs).toBe(2);
+    expect(prepared).toBe(4);
   });
 });
