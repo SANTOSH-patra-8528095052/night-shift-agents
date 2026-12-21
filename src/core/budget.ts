@@ -34,6 +34,8 @@ export interface BudgetState {
 
 export interface Budget {
   state(): BudgetState;
+  /** The mode the saved wallet had, when opening it moved the night to another one. */
+  readonly switchedFrom: ModeName | null;
   remainingUsd(): number;
   /** Sets money aside before a job. False when it does not fit under the cap. */
   reserve(issueKey: string, estimateUsd: number): Promise<boolean>;
@@ -85,17 +87,25 @@ function parsePending(value: unknown): BudgetState["pending"] {
   throw new Error("Invalid budget checkpoint");
 }
 
+/** The new mode's rules and cap. What was spent stays spent, so changing mode is never a fresh wallet. */
+function replanned(saved: BudgetState, mode: ModeName, modes: Modes): BudgetState {
+  return { ...saved, startMode: mode, mode, capUsd: modes[mode].capUsd };
+}
+
 /**
  * Opens the night's wallet. A saved one wins over the requested mode, so a restart
- * continues with the same mode and the same money. A reservation left by a crash
+ * continues with the same mode and the same money, unless `replan` says the person chose
+ * the requested mode. A reservation left by a crash
  * counts as spent: the run may have cost that much.
  */
-export async function openBudget(file: string, requested: ModeName, modes: Modes): Promise<Budget> {
+export async function openBudget(file: string, requested: ModeName, modes: Modes, replan = false): Promise<Budget> {
   const saved = await readJsonIfPresent(file);
   let state: BudgetState =
     saved === undefined
       ? { startMode: requested, mode: requested, capUsd: modes[requested].capUsd, spentUsd: 0, pending: null }
       : parseState(saved);
+  const switchedFrom = replan && state.startMode !== requested ? state.startMode : null;
+  if (switchedFrom !== null) state = replanned(state, requested, modes);
   const save = async (next: BudgetState): Promise<void> => {
     await writeJsonAtomic(file, next);
     state = next;
@@ -106,6 +116,7 @@ export async function openBudget(file: string, requested: ModeName, modes: Modes
 
   return {
     state: () => state,
+    switchedFrom,
     remainingUsd: remaining,
     async reserve(issueKey, estimateUsd): Promise<boolean> {
       if (estimateUsd > remaining()) return false;

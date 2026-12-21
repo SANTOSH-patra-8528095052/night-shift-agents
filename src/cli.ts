@@ -217,6 +217,7 @@ async function night(command: string | undefined, config: NightConfig, values: C
     dataDir,
     repoDir,
     mode,
+    modeChosen: values.mode !== undefined,
     hours: readNumber(values.hours ?? "0", "hours"),
     everyMinutes
   });

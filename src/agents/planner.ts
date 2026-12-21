@@ -78,7 +78,7 @@ interface Sorted {
  * An issue with a PR is left alone, unless that PR is still a draft: then an earlier
  * night stopped half way (a broken tool, say) and the same PR is finished.
  */
-async function hasFinishedPr(context: NightContext, issueKey: string): Promise<boolean> {
+export async function hasFinishedPr(context: NightContext, issueKey: string): Promise<boolean> {
   if (context.ledger.get(issueKey) === null) return false;
   const found = await context.services.prs.findForIssue(issueKey);
   return !(found.ok && found.pullRequest?.state === "OPEN" && found.pullRequest.isDraft);

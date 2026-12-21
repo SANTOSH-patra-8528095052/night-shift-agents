@@ -48,7 +48,10 @@ const decidingActions: ReadonlyArray<readonly [action: string, outcome: Outcome]
   ["skip issue", "skipped"]
 ];
 
-function decide(steps: readonly AgentEvent[]): { outcome: Outcome; event: AgentEvent } {
+function decide(all: readonly AgentEvent[]): { outcome: Outcome; event: AgentEvent } {
+  // A job queued again starts over: an earlier "deferred" no longer describes it.
+  const requeued = all.findLastIndex((step) => step.action === "requeue job");
+  const steps = requeued < 0 ? all : all.filter((step, i) => i >= requeued || step.action !== "defer job");
   for (const [action, outcome] of decidingActions) {
     const event = steps.findLast((step) => step.action === action);
     if (event !== undefined) return { outcome, event };

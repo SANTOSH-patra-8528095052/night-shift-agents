@@ -31,6 +31,7 @@ Design choices made while building, with the reason. Newest at the bottom.
 - Estimated cost = a base per model plus a rate per thousand file tokens (`config/night.json`, `rates`). The rates are rough: the first real run will show how far off they are, and the report shows only the real, reported costs.
 - The estimate is reserved before the Tirion call and replaced by the real cost after. A crash between the two counts the reservation as spent, never as free.
 - The wallet is the starting mode's cap. At 80% spent the mode drops one level, once. The wallet is not refilled or shrunk.
+- A stopped run continued with a different, named mode takes that mode's rules and cap, and queues deferred jobs again. Spent money carries over, so it is not a fresh wallet. The same command, or one with no `--mode`, continues unchanged.
 - Deferred is not failed: no strike, back in the queue next night.
 - Models: AUTO uses the cheaper model, PROPOSE the stronger one, by mode.
 

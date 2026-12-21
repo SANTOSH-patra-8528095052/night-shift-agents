@@ -10,6 +10,7 @@ import { openPrLedger } from "../core/prLedger.js";
 import type { NightConfig } from "./config.js";
 import { findJob, pullRequestNumber, record, runDirFor, type NightContext, type NightServices } from "./context.js";
 import { createAgents, loadAgentFiles, type Agents } from "./omega.js";
+import { hasFinishedPr } from "./planner.js";
 
 export interface NightOptions {
   readonly config: NightConfig;
@@ -20,6 +21,8 @@ export interface NightOptions {
   readonly dataDir: string;
   readonly repoDir: string;
   readonly mode: ModeName;
+  /** True when the person named the mode, so a stopped run continues under it. */
+  readonly modeChosen?: boolean;
   /** Zero means one pass over the queue. */
   readonly hours: number;
   readonly everyMinutes: number;
@@ -117,7 +120,7 @@ async function openContext(options: NightOptions, runId: string): Promise<NightC
     store,
     ledger: await openPrLedger(path.join(options.dataDir, "state", "pr-ledger.json")),
     log: openEventLog(runDir),
-    budget: await openBudget(path.join(runDir, "budget.json"), options.mode, options.config.modes),
+    budget: await openBudget(path.join(runDir, "budget.json"), options.mode, options.config.modes, options.modeChosen),
     crashPoint: options.crashPoint ?? ((): Promise<void> => Promise.resolve())
   };
 }
@@ -193,7 +196,8 @@ async function workQueue(context: NightContext, agents: Agents, deadline: number
 async function announce(context: NightContext, resumed: boolean): Promise<void> {
   const { config, store, budget } = context;
   const { mode, capUsd, spentUsd } = budget.state();
-  const wallet = `mode ${mode}, $${spentUsd.toFixed(2)} of $${capUsd.toFixed(2)} spent`;
+  const was = budget.switchedFrom === null ? "" : ` (was ${budget.switchedFrom})`;
+  const wallet = `mode ${mode}${was}, $${spentUsd.toFixed(2)} of $${capUsd.toFixed(2)} spent`;
   const counts = store.counts();
   const inFlight = store.resumable()[0];
   // A run stopped before its first step has nothing to resume: its log still needs a start line.
@@ -203,6 +207,23 @@ async function announce(context: NightContext, resumed: boolean): Promise<void> 
       `${inFlight === undefined ? "no job half done" : `continuing ${inFlight.filePath} from ${inFlight.state}`}; ${wallet}`
     : `Started run ${context.runId} on ${config.target.repository}, Sonar project ${config.sonar.projectKey}, ${wallet}`;
   await record(context, { agent: "planner", action: again ? "resume run" : "start run", change });
+}
+
+/**
+ * A new mode may take what the old one set aside. A job whose PR was closed or is ready
+ * is left alone, so nothing is paid for twice.
+ */
+async function requeueDeferred(context: NightContext): Promise<void> {
+  for (const job of context.store.all().filter((candidate) => candidate.state === "deferred")) {
+    if (await hasFinishedPr(context, job.issueKey)) continue;
+    await context.store.apply(job.issueKey, "queued");
+    await record(context, {
+      agent: "planner",
+      action: "requeue job",
+      job: findJob(context.store, job.issueKey),
+      change: `Queued ${job.filePath} again for the new mode`
+    });
+  }
 }
 
 async function shift(context: NightContext, options: NightOptions, deadline: number): Promise<void> {
@@ -233,6 +254,7 @@ export async function runNight(options: NightOptions): Promise<NightResult> {
     const { pointer, resumed } = await choosePointer(options, pointerFile);
     const context = await openContext(options, pointer.runId);
     await announce(context, resumed);
+    if (context.budget.switchedFrom !== null) await requeueDeferred(context);
     await shift(context, options, options.hours > 0 ? Date.parse(pointer.deadline) : 0);
     const counts = context.store.counts();
     const { spentUsd, capUsd } = context.budget.state();
