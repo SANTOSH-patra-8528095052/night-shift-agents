@@ -6,7 +6,8 @@ import type { AgentEvent } from "../../src/core/events.js";
 import { notifyDiscord } from "../../src/report/discord.js";
 import { buildReport } from "../../src/report/model.js";
 import { episodeTitle, panelSet, renderSitcom } from "../../src/report/sitcom.js";
-import { voicemailScript, writeVoicemail } from "../../src/report/voicemail.js";
+import { createPiper, voicemailScript, writeVoicemail } from "../../src/report/voicemail.js";
+import type { CommandRequest, CommandResult } from "../../src/worker/process.js";
 import { page } from "../../src/report/write.js";
 import { removeTempFolders, tempFolder } from "../worker/support.js";
 
@@ -40,6 +41,18 @@ describe("sitcom report", () => {
     expect(html).not.toContain("/commits/");
     expect(page(report)).toContain('id="sitcom"');
   });
+
+  it("names the file from the log, and leaves FILE out when no step names one", () => {
+    const report = buildReport("r", [
+      ev({ action: "triage issue", result: "refused", issueKey: "D", ruleId: "r:4", change: "REFUSE src/app.ts:11 r:4 | no" }),
+      ev({ action: "confirm fix", issueKey: "E", ruleId: "r:5", change: "Confirmed: the fix to server.ts from run x is merged" }),
+      ...bad
+    ], 0);
+    expect(report.entries.map((entry) => entry.file)).toEqual(["src/app.ts", "server.ts", null]);
+    const html = renderSitcom(report);
+    expect(html).toContain("[FILE: src/app.ts • RULE: r:4");
+    expect(html).toContain("[RULE: r:3");
+  });
 });
 
 describe("voicemail and discord", () => {
@@ -50,6 +63,25 @@ describe("voicemail and discord", () => {
     const failing = (): Promise<void> => Promise.reject(new Error("no piper"));
     expect(await writeVoicemail(dir, report, { model: "m", lengthScale: 0.95, noiseW: 0.8 }, failing)).toBeNull();
     expect(await readFile(path.join(dir, "script.txt"), "utf8")).toContain("Can I go home now?");
+  });
+
+  it("runs Piper then ffmpeg, with the voice from PIPER_VOICE_DIR, and fails when either fails", async () => {
+    const dir = await tempFolder();
+    const voice = { model: "v", lengthScale: 0.95, noiseW: 0.8 };
+    const out = path.join(dir, "report.mp3");
+    const calls: CommandRequest[] = [];
+    const runner = (failing: string) => (request: CommandRequest): Promise<CommandResult> => {
+      calls.push(request);
+      const status = request.executable === failing ? "non_zero" : "ok";
+      return Promise.resolve({ status, exitCode: 0, stdout: "", stderr: "", truncated: false });
+    };
+    await createPiper(runner(""), { PIPER_VOICE_DIR: dir })("hello", voice, out);
+    expect(calls.map((call) => call.executable)).toEqual(["piper", "ffmpeg"]);
+    expect(calls[0]?.args).toContain(path.join(dir, "v.onnx"));
+    expect(calls[0]?.input).toBe("hello");
+    expect(calls[1]?.args.at(-1)).toBe(out);
+    await expect(createPiper(runner("ffmpeg"), {})("hello", voice, out)).rejects.toThrow("ffmpeg non_zero");
+    expect(calls[2]?.args).toContain("v");
   });
 
   it("posts the tally, reports a missing webhook, and a failed post", async () => {

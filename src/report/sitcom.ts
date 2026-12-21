@@ -60,10 +60,11 @@ function comic(report: NightReport): string {
 
 function row(report: NightReport, entry: IssueEntry): string {
   const cost = entry.costUsd === null ? "" : ` • COST: $${entry.costUsd.toFixed(3)}`;
+  const file = entry.file === null ? "" : `FILE: ${escapeHtml(entry.file)} • `;
   return `<article class="entry ${entry.outcome}"><h3>${escapeHtml(entry.stepId)} · ${stamps[entry.outcome]}</h3>
 <p><em>${escapeHtml(lines[entry.outcome])}</em></p><p>${escapeHtml(entry.edit ?? entry.summary)}</p>
 ${entry.edit === null ? "" : `<p>${escapeHtml(entry.summary)}</p>`}
-<p class="facts">[FILE: ${escapeHtml(entry.summary.split(" ")[0] ?? "")} • RULE: ${escapeHtml(entry.ruleId)} • STATUS: ${entry.outcome}${cost}]</p>
+<p class="facts">[${file}RULE: ${escapeHtml(entry.ruleId)} • STATUS: ${entry.outcome}${cost}]</p>
 <p>${links(report, entry)}</p>${rawSteps(entry.steps)}</article>`;
 }
 

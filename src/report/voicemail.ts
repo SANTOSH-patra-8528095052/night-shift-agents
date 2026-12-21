@@ -1,7 +1,7 @@
-import { writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { runCommand } from "../worker/process.js";
+import { runCommand, type CommandRunner, type Environment } from "../worker/process.js";
 import { withOutcome, type NightReport } from "./model.js";
 
 export interface VoiceConfig {
@@ -18,7 +18,7 @@ export function voicemailScript(report: NightReport): string {
   const dog = withOutcome(report, "quarantined");
   const parts = [
     "Hi. It's me. I'm back. Unfortunately.",
-    `${String(done.length)} fixes are waiting for a human${done[0] ? `, starting at ${spoken(done[0].stepId)}` : ""}.`,
+    `${String(done.length)} ${done.length === 1 ? "fix is" : "fixes are"} waiting for a human${done[0] ? `, starting at ${spoken(done[0].stepId)}` : ""}.`,
     `${String(refused.length)} refused, with reasons${refused[0] ? `, see ${spoken(refused[0].stepId)}` : ""}.`,
     dog.length > 0 ? `${String(dog.length)} doghoused. Somebody's getting a performance review.` : "Nobody got doghoused.",
     `${String(withOutcome(report, "deferred").length)} deferred to tomorrow.`,
@@ -30,16 +30,30 @@ export function voicemailScript(report: NightReport): string {
 
 export type Synthesizer = (text: string, voice: VoiceConfig, outFile: string) => Promise<void>;
 
-export const piper: Synthesizer = async (text, voice, outFile) => {
-  const result = await runCommand({
-    executable: "piper",
-    args: ["--model", voice.model, "--length-scale", String(voice.lengthScale), "--noise-w", String(voice.noiseW), "--output_file", outFile],
-    cwd: path.dirname(outFile),
-    timeoutMs: 120_000,
-    input: text
-  });
-  if (result.status !== "ok") throw new Error(`piper ${result.status}`);
-};
+/**
+ * Piper writes WAV only, so ffmpeg turns it into the MP3. PIPER_VOICE_DIR says where the voice
+ * was downloaded; without it Piper looks in the run folder.
+ */
+export function createPiper(run: CommandRunner = runCommand, env: Environment = process.env): Synthesizer {
+  return async (text, voice, outFile) => {
+    const cwd = path.dirname(outFile);
+    const wav = outFile.replace(/\.mp3$/, ".wav");
+    const voiceDir = env.PIPER_VOICE_DIR;
+    const model = voiceDir ? path.resolve(voiceDir, `${voice.model}.onnx`) : voice.model;
+    const step = async (executable: string, args: readonly string[], input?: string): Promise<void> => {
+      const result = await run({ executable, args, cwd, timeoutMs: 120_000, ...(input === undefined ? {} : { input }) });
+      if (result.status !== "ok") throw new Error(`${executable} ${result.status}`);
+    };
+    try {
+      await step("piper", ["--model", model, "--length-scale", String(voice.lengthScale), "--noise-w", String(voice.noiseW), "--output_file", wav], text);
+      await step("ffmpeg", ["-y", "-loglevel", "error", "-i", wav, outFile]);
+    } finally {
+      await rm(wav, { force: true });
+    }
+  };
+}
+
+export const piper: Synthesizer = createPiper();
 
 /** Writes script.txt always; the audio only when a synthesizer works. Returns the audio path or null. */
 export async function writeVoicemail(runDir: string, report: NightReport, voice: VoiceConfig, synth: Synthesizer = piper): Promise<string | null> {

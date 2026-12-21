@@ -72,9 +72,11 @@ const options = {
   config: { type: "string" }
 } as const;
 
+const voice = { model: "en_GB-alan-medium", lengthScale: 0.95, noiseW: 0.8 };
+
 async function report(dataDir: string, runId: string | undefined): Promise<void> {
   if (runId === undefined) throw new Error(usage);
-  say(`Report written to ${await writeReport(runDirFor(dataDir, runId))}`);
+  say(`Report written to ${await writeReport(runDirFor(dataDir, runId), voice)}`);
 }
 
 async function main(): Promise<void> {
@@ -107,12 +109,12 @@ async function main(): Promise<void> {
 
 /** Renders the morning report, then the voicemail and the Discord message when they are set up. */
 async function finish(runId: string, runDir: string): Promise<void> {
-  const file = await writeReport(runDir, { model: "en_GB-alan-medium", lengthScale: 0.95, noiseW: 0.8 });
+  const file = await writeReport(runDir, voice);
   say(`Run ${runId} finished. Report: ${file}`);
   const audio = existsSync(path.join(runDir, "report.mp3")) ? path.join(runDir, "report.mp3") : null;
   const { events, skippedLines } = await openEventLog(runDir).read();
   const sent = await notifyDiscord(process.env.DISCORD_WEBHOOK_URL, buildReport(runId, events, skippedLines), file, audio);
-  say(`Discord: ${sent}${audio === null ? " (no voicemail audio: Piper is not installed)" : ""}`);
+  say(`Discord: ${sent}${audio === null ? " (no voicemail audio: Piper or ffmpeg is not available)" : ""}`);
 }
 
 try {
