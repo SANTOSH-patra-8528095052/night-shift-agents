@@ -48,6 +48,20 @@ describe("the wallet: spending", () => {
 
 });
 
+describe("the wallet: a chosen mode", () => {
+  it("moves a saved wallet to it without giving money back", async () => {
+    const saved = await file();
+    const first = await openBudget(saved, "thrifty", modes);
+    await first.reserve("A", 1.5);
+
+    expect((await openBudget(saved, "balanced", modes)).state()).toMatchObject({ mode: "thrifty", capUsd: 2 });
+    const chosen = await openBudget(saved, "balanced", modes, true);
+    expect(chosen.switchedFrom).toBe("thrifty");
+    expect(chosen.state()).toMatchObject({ startMode: "balanced", mode: "balanced", capUsd: 5, spentUsd: 1.5 });
+    expect((await openBudget(saved, "balanced", modes, true)).switchedFrom).toBeNull();
+  });
+});
+
 describe("the wallet: modes and restarts", () => {
   it("drops one mode, once, at 80% and keeps the original wallet", async () => {
     const budget = await openBudget(await file(), "overdrive", modes);

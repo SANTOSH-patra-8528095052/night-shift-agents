@@ -85,6 +85,29 @@ describe("continuing a stopped run", { timeout: 120_000 }, () => {
   });
 });
 
+describe("continuing under another mode", { timeout: 120_000 }, () => {
+  it("takes up what the old mode set aside, and keeps the same run and wallet", async () => {
+    const world = await start();
+    const { thrifty } = world.config.modes;
+    const tight = { ...world.config, modes: { ...world.config.modes, thrifty: { ...thrifty, maxFileTokens: 1 } } };
+    const first = await night({ ...world, config: tight }, { mode: "thrifty" });
+    expect(await fakePullRequests(root)).toHaveLength(0);
+
+    const pointerFile = path.join(root, "state", "current-run.json");
+    const pointer = JSON.parse(await readFile(pointerFile, "utf8")) as Record<string, unknown>;
+    await writeFile(pointerFile, JSON.stringify({ ...pointer, finished: false }));
+    const second = await night(world, { mode: "balanced", modeChosen: true });
+
+    expect(second).toBe(first);
+    expect(await fakePullRequests(root)).toHaveLength(2);
+    const log = await events(second);
+    expect(log.filter((event) => event.action === "requeue job")).toHaveLength(2);
+    expect(log.find((event) => event.action === "resume run")?.change).toContain("mode balanced (was thrifty)");
+    const html = await readFile(await writeReport(second), "utf8");
+    expect(html).toContain("Fix awaiting confirmation");
+  });
+});
+
 describe("a failed gate", { timeout: 120_000 }, () => {
   it("adds a commit to the same PR and never force-pushes", async () => {
     const world = await start({ failFirstGate: true });
