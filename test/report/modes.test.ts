@@ -165,14 +165,14 @@ describe("the runner", () => {
     const runner = createRunner(
       (mode, _hours, model) => [process.execPath, "-e", `console.log("${mode} ${model}"); setInterval(() => {}, 1000)`],
       process.cwd(),
-      () => { reports += 1; return Promise.resolve(); }
+      (startedAt) => { reports += 1; return Promise.resolve(startedAt > 0 ? "said by afterStop" : ""); }
     );
     expect(runner.start("thrifty", 0, "gemini")).toBe(true);
     expect(runner.start("thrifty", 0, "gemini")).toBe(false);
     await until(() => runner.output().includes("thrifty gemini"));
     runner.stop();
     await until(() => !runner.running());
-    expect(runner.output()).toContain("Report ready");
+    expect(runner.output()).toContain("said by afterStop");
     expect(reports).toBe(1);
   }, 30_000);
 });

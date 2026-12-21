@@ -15,12 +15,14 @@ export interface Runner {
 
 const keptCharacters = 4000;
 
+/** Writes what it can for a stopped run and says, in one line, what there now is. */
+export type AfterStop = (startedAt: number) => Promise<string>;
+
 /** A stopped process cannot write its own report, so it is written here. */
-async function reportAfterStop(afterStop: () => Promise<void>, add: (text: string) => void): Promise<void> {
-  add("Stopped. Writing the report of what was done...\n");
+async function reportAfterStop(afterStop: AfterStop, startedAt: number, add: (text: string) => void): Promise<void> {
+  add("Stopped. Checking what was recorded...\n");
   try {
-    await afterStop();
-    add("Report ready. Start again to continue the run.\n");
+    add(`${await afterStop(startedAt)}\n`);
   } catch (error) {
     add(`Could not write the report: ${error instanceof Error ? error.message : String(error)}\n`);
   }
@@ -30,10 +32,11 @@ async function reportAfterStop(afterStop: () => Promise<void>, add: (text: strin
 export function createRunner(
   command: (mode: ModeName, hours: 0 | 6, model: string) => readonly [string, ...string[]],
   cwd: string,
-  afterStop: () => Promise<void> = () => Promise.resolve()
+  afterStop: AfterStop = () => Promise.resolve("")
 ): Runner {
   let child: ChildProcess | null = null;
   let stopping = false;
+  let startedAt = 0;
   let output = "";
   const add = (chunk: Buffer | string): void => {
     output = (output + String(chunk)).slice(-keptCharacters);
@@ -41,7 +44,7 @@ export function createRunner(
   // The runner stays busy until a stopped run has its report.
   const ended = async (code: number | null): Promise<void> => {
     add(`Ended with exit code ${String(code)}\n`);
-    if (stopping) await reportAfterStop(afterStop, add);
+    if (stopping) await reportAfterStop(afterStop, startedAt, add);
     child = null;
   };
   return {
@@ -49,6 +52,7 @@ export function createRunner(
     start(mode: ModeName, hours: 0 | 6, model: string): boolean {
       if (child !== null) return false;
       stopping = false;
+      startedAt = Date.now();
       const [file, ...args] = command(mode, hours, model);
       const started = spawn(file, args, { cwd, shell: false, windowsHide: true, detached: process.platform !== "win32" });
       child = started;
