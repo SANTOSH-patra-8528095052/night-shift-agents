@@ -72,6 +72,16 @@ function card(report: NightReport, title: string, entries: readonly IssueEntry[]
   return `<section><h2>${escapeHtml(title)} (${String(entries.length)})</h2>${entries.length === 0 ? "<p>None.</p>" : entries.map((e) => row(report, e)).join("\n")}</section>`;
 }
 
+/** Counts per verdict, and the Coffee Fund as the log last reported it. */
+function statusStrip(report: NightReport): string {
+  const count = (...outcomes: readonly Outcome[]): string => String(withOutcome(report, ...outcomes).length);
+  const money = /\$(\d+\.\d+) of \$(\d+\.\d+) spent/.exec(report.wallet ?? "");
+  const fund = money === null ? "" :
+    `<span>Coffee Fund <meter min="0" max="${money[2] ?? "0"}" value="${money[1] ?? "0"}"></meter> $${money[1] ?? ""} of $${money[2] ?? ""}</span>`;
+  return `<p class="strip"><span>Fixed ${count("ready", "confirmed")}</span><span>Refused ${count("refused")}</span>` +
+    `<span>Doghoused ${count("quarantined")}</span><span>Deferred ${count("deferred")}</span>${fund}</p>`;
+}
+
 /** PRs still waiting for a person to approve them. */
 function bossBar(report: NightReport, waiting: readonly IssueEntry[]): string {
   if (waiting.length === 0) return "";
@@ -87,7 +97,7 @@ export function renderSitcom(report: NightReport, hasAudio = false): string {
   const shift = report.downshift === null ? "" : `<p>${escapeHtml(report.downshift.stepId)}: ${escapeHtml(report.downshift.change ?? "")}</p>`;
   const crash = report.resumes.map((e) => `<div class="interlude">${escapeHtml(e.stepId)} · The Replacement has clocked in. ${escapeHtml(e.change ?? "")}</div>`).join("");
   return `<h1>THE DAILY SHENANIGANS</h1><p class="facts">${escapeHtml(episodeTitle(report))} · run ${escapeHtml(report.runId)}</p>
-<p>${escapeHtml(report.wallet ?? "The shift is not over.")}</p>${shift}${audio}${crash}${comic(report)}
+<p>${escapeHtml(report.wallet ?? "The shift is not over.")}</p>${statusStrip(report)}${shift}${audio}${crash}${comic(report)}
 ${card(report, "What I Actually Did", did)}
 ${card(report, "What I Wouldn't Touch", withOutcome(report, "refused"))}
 ${card(report, "Your Problem Now", rest)}

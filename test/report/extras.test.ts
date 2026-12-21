@@ -75,6 +75,16 @@ describe("handover", () => {
   });
 });
 
+describe("status strip", () => {
+  it("counts verdicts and shows the fund only when the log reports money", () => {
+    const finished = ev({ action: "finish run", change: "Finished: 1 PRs, $0.05 of $5.00 spent" });
+    const html = renderSitcom(buildReport("r", [...good, ...bad, finished], 0));
+    expect(html).toContain("<span>Fixed 1</span><span>Refused 1</span><span>Doghoused 1</span>");
+    expect(html).toContain('<meter min="0" max="5.00" value="0.05">');
+    expect(renderSitcom(buildReport("r", good, 0))).not.toContain("<meter");
+  });
+});
+
 describe("voicemail and discord", () => {
   it("writes a script from the report and survives a missing synthesizer", async () => {
     const dir = await tempFolder();
