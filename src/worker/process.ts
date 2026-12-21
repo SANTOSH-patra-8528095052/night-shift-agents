@@ -43,7 +43,7 @@ interface OutputBuffer {
 const defaultMaxOutputBytes = 1024 * 1024;
 const killGraceMs = 5000;
 const isWindows = process.platform === "win32";
-const secretNamePattern = /token|secret|passw|credential|api_?key|private_?key|access_?key/i;
+const secretNamePattern = /token|secret|passw|credential|api_?key|private_?key|access_?key|webhook/i;
 const secretTextPatterns = [
   /\bgh[a-z]_[A-Za-z0-9]{20,}/g,
   /\bgithub_pat_\w{20,}/g,

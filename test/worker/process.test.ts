@@ -84,6 +84,7 @@ describe("secrets", () => {
   it("removes credential variables and masks their values", () => {
     const env = { SONAR_TOKEN: "value-to-hide", PATH: "/bin" };
     expect(withoutSecrets(env)).toEqual({ PATH: "/bin" });
+    expect(withoutSecrets({ PATH: "/bin", DISCORD_WEBHOOK_URL: "https://d.test/h" })).toEqual({ PATH: "/bin" });
     const url = ["https://user", "pw@example.test/x"].join(":");
     expect(redactSecrets(`got value-to-hide from ${url}`, env)).toBe(
       "got [redacted] from https://[redacted]@example.test/x"
