@@ -1,0 +1,68 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Night Shift 2026-12-20-3</title><style>
+body{font:16px/1.5 system-ui,sans-serif;max-width:56rem;margin:2rem auto;padding:0 1rem;background:#f8fafc;color:#1e293b}
+a{color:#1d4ed8}.entry{border:1px solid #cbd5e1;border-radius:6px;padding:0 1rem;margin:.75rem 0;background:#fff}
+.facts{font-family:ui-monospace,monospace;font-size:.85rem;color:#64748b}pre{overflow:auto;font-size:.75rem}
+#sitcom:checked~#plainView,#plain:checked~#sitcomView{display:none}label{cursor:pointer;margin-right:1rem;font-weight:bold}
+#sitcomView{background:#f3e9d2;color:#2b2b2b;padding:1rem;border-radius:8px}#sitcomView .entry{background:#fbf5e6}
+.comic{display:flex;gap:.5rem}.panel{margin:0;flex:1}.panel svg{width:100%}.interlude{background:#800000;color:#fff;padding:.5rem;margin:.5rem 0}
+@media(prefers-color-scheme:dark){body{background:#0f172a;color:#e2e8f0}.entry{background:#1e293b;border-color:#334155}a{color:#93c5fd}}
+</style></head>
+<body><input type="radio" name="mode" id="plain" checked hidden><input type="radio" name="mode" id="sitcom" hidden>
+<p><label for="plain">Plain</label><label for="sitcom">Sitcom</label> <span class="facts">2026-12-20-3 · The One Where the Tests Finally Pass</span></p>
+<div id="plainView"><h1>Night Shift — 2026-12-20-3</h1>
+<p>Finished: 0 PRs, 0 quarantined, 0 deferred, $0.00 of $5.00 spent</p>
+<p>Reported Tirion cost: $0.000 (0 tokens).</p>
+
+
+<section><h2>Fixed (1)</h2><article class="entry confirmed">
+<h3>S-02 · Fix confirmed on main</h3>
+<p>Confirmed: the fix to src/server.ts from run 2026-12-20-2 is merged and gone from main</p>
+
+<p class="facts">typescript:S9383 · 2026-12-20T21:28:24.246Z</p>
+<p><a href="https://sonarcloud.io/project/issues?id=SANTOSH-patra-8528095052_night-shift-sandbox&amp;open=AaKR2olCRcO1fDCAFC22">SonarQube issue</a> · <a href="https://github.com/SANTOSH-patra-8528095052/night-shift-sandbox/pull/2">pull request</a> · <a href="https://github.com/SANTOSH-patra-8528095052/night-shift-sandbox/pull/2/commits/7e0782f52842c251bc4ef46e335acc6aa83794ce">commit 7e0782f</a></p>
+<details><summary>Raw events</summary><pre>{&quot;issueKey&quot;:&quot;AaKR2olCRcO1fDCAFC22&quot;,&quot;ruleId&quot;:&quot;typescript:S9383&quot;,&quot;commitSha&quot;:&quot;7e0782f52842c251bc4ef46e335acc6aa83794ce&quot;,&quot;prUrl&quot;:&quot;https://github.com/SANTOSH-patra-8528095052/night-shift-sandbox/pull/2&quot;,&quot;stepId&quot;:&quot;S-02&quot;,&quot;ts&quot;:&quot;2026-12-20T21:28:24.246Z&quot;,&quot;agent&quot;:&quot;planner&quot;,&quot;action&quot;:&quot;confirm fix&quot;,&quot;result&quot;:&quot;ok&quot;,&quot;gateVerdict&quot;:&quot;not_run&quot;,&quot;tokens&quot;:null,&quot;costUsd&quot;:null,&quot;change&quot;:&quot;Confirmed: the fix to src/server.ts from run 2026-12-20-2 is merged and gone from main&quot;}</pre></details>
+</article></section>
+<section><h2>Refused (2)</h2><article class="entry refused">
+<h3>S-03 · Refused</h3>
+<p>REFUSE src/app.ts:11 typescript:S5689 | Clause 1: issue type is not on the safe list: VULNERABILITY</p>
+
+<p class="facts">typescript:S5689 · 2026-12-20T21:29:28.812Z</p>
+<p><a href="https://sonarcloud.io/project/issues?id=SANTOSH-patra-8528095052_night-shift-sandbox&amp;open=AaKR2omTRcO1fDCAFC23">SonarQube issue</a></p>
+<details><summary>Raw events</summary><pre>{&quot;issueKey&quot;:&quot;AaKR2omTRcO1fDCAFC23&quot;,&quot;ruleId&quot;:&quot;typescript:S5689&quot;,&quot;commitSha&quot;:null,&quot;prUrl&quot;:null,&quot;stepId&quot;:&quot;S-03&quot;,&quot;ts&quot;:&quot;2026-12-20T21:29:28.812Z&quot;,&quot;agent&quot;:&quot;planner&quot;,&quot;action&quot;:&quot;triage issue&quot;,&quot;result&quot;:&quot;refused&quot;,&quot;gateVerdict&quot;:&quot;not_run&quot;,&quot;tokens&quot;:null,&quot;costUsd&quot;:null,&quot;change&quot;:&quot;REFUSE src/app.ts:11 typescript:S5689 | Clause 1: issue type is not on the safe list: VULNERABILITY&quot;}</pre></details>
+</article>
+<article class="entry refused">
+<h3>S-04 · Refused</h3>
+<p>REFUSE src/telemetry/tracker.ts:17 typescript:S1763 | Clause 1: security tag matched cwe</p>
+
+<p class="facts">typescript:S1763 · 2026-12-20T21:29:28.818Z</p>
+<p><a href="https://sonarcloud.io/project/issues?id=SANTOSH-patra-8528095052_night-shift-sandbox&amp;open=AaKR2omVRcO1fDCAFC24">SonarQube issue</a></p>
+<details><summary>Raw events</summary><pre>{&quot;issueKey&quot;:&quot;AaKR2omVRcO1fDCAFC24&quot;,&quot;ruleId&quot;:&quot;typescript:S1763&quot;,&quot;commitSha&quot;:null,&quot;prUrl&quot;:null,&quot;stepId&quot;:&quot;S-04&quot;,&quot;ts&quot;:&quot;2026-12-20T21:29:28.818Z&quot;,&quot;agent&quot;:&quot;planner&quot;,&quot;action&quot;:&quot;triage issue&quot;,&quot;result&quot;:&quot;refused&quot;,&quot;gateVerdict&quot;:&quot;not_run&quot;,&quot;tokens&quot;:null,&quot;costUsd&quot;:null,&quot;change&quot;:&quot;REFUSE src/telemetry/tracker.ts:17 typescript:S1763 | Clause 1: security tag matched cwe&quot;}</pre></details>
+</article></section>
+<section><h2>Failed (0)</h2><p>None.</p></section>
+<section><h2>Deferred, skipped or unfinished (0)</h2><p>None.</p></section>
+<section><h2>Run log</h2><ul><li><code>S-01</code> 2026-12-20T21:28:21.507Z Started run 2026-12-20-3 on SANTOSH-patra-8528095052/night-shift-sandbox, Sonar project SANTOSH-patra-8528095052_night-shift-sandbox, mode balanced, $0.00 of $5.00 spent</li>
+<li><code>S-05</code> 2026-12-20T21:29:28.836Z Found 2 open issues: 0 queued, 2 refused, 0 already have a PR</li>
+<li><code>S-06</code> 2026-12-20T21:29:29.566Z Queue empty. Looking for new issues again in 1 minutes</li>
+<li><code>S-07</code> 2026-12-20T21:30:32.038Z Found 2 open issues: 0 queued, 0 refused, 0 already have a PR</li>
+<li><code>S-08</code> 2026-12-20T21:30:32.130Z Finished: 0 PRs, 0 quarantined, 0 deferred, $0.00 of $5.00 spent</li></ul></section></div><div id="sitcomView"><h1>THE DAILY SHENANIGANS</h1><p class="facts">The One Where the Tests Finally Pass · run 2026-12-20-3</p>
+<p>Finished: 0 PRs, 0 quarantined, 0 deferred, $0.00 of $5.00 spent</p><div class="comic" data-set="refusals"><figure class="panel"><svg viewBox="0 0 120 80" role="img" aria-label="The Big Boss"><rect width="120" height="80" fill="#f3e9d2"/><circle cx="35" cy="35" r="12" fill="#556b2f"/><rect x="25" y="47" width="20" height="25" fill="#556b2f"/><circle cx="85" cy="45" r="8" fill="#b8860b"/><rect x="78" y="53" width="14" height="19" fill="#b8860b"/><text x="4" y="10" font-size="6">The Big Boss</text></svg><figcaption>S-02 · Alright, here's the plan. You're gonna love it. You're doing all the work.</figcaption></figure><figure class="panel"><svg viewBox="0 0 120 80" role="img" aria-label="The Little Guy"><rect width="120" height="80" fill="#f3e9d2"/><circle cx="35" cy="35" r="12" fill="#556b2f"/><rect x="25" y="47" width="20" height="25" fill="#556b2f"/><circle cx="85" cy="45" r="8" fill="#b8860b"/><rect x="78" y="53" width="14" height="19" fill="#b8860b"/><text x="4" y="10" font-size="6">The Little Guy</text></svg><figcaption>3 issues. You have got to be kidding me.</figcaption></figure><figure class="panel"><svg viewBox="0 0 120 80" role="img" aria-label="Clock out"><rect width="120" height="80" fill="#f3e9d2"/><circle cx="35" cy="35" r="12" fill="#556b2f"/><rect x="25" y="47" width="20" height="25" fill="#556b2f"/><circle cx="85" cy="45" r="8" fill="#b8860b"/><rect x="78" y="53" width="14" height="19" fill="#b8860b"/><text x="4" y="10" font-size="6">Clock out</text></svg><figcaption>Finished: 0 PRs, 0 quarantined, 0 deferred, $0.00 of $5.00 spent</figcaption></figure></div>
+<section><h2>What I Actually Did (1)</h2><article class="entry confirmed"><h3>S-02 · APPROVED and confirmed on main</h3>
+<p><em>Look at us. A functioning organisation.</em></p><p>Confirmed: the fix to src/server.ts from run 2026-12-20-2 is merged and gone from main</p>
+
+<p class="facts">[FILE: Confirmed: • RULE: typescript:S9383 • STATUS: confirmed]</p>
+<p><a href="https://sonarcloud.io/project/issues?id=SANTOSH-patra-8528095052_night-shift-sandbox&amp;open=AaKR2olCRcO1fDCAFC22">SonarQube issue</a> · <a href="https://github.com/SANTOSH-patra-8528095052/night-shift-sandbox/pull/2">pull request</a> · <a href="https://github.com/SANTOSH-patra-8528095052/night-shift-sandbox/pull/2/commits/7e0782f52842c251bc4ef46e335acc6aa83794ce">commit 7e0782f</a></p><details><summary>Raw events</summary><pre>{&quot;issueKey&quot;:&quot;AaKR2olCRcO1fDCAFC22&quot;,&quot;ruleId&quot;:&quot;typescript:S9383&quot;,&quot;commitSha&quot;:&quot;7e0782f52842c251bc4ef46e335acc6aa83794ce&quot;,&quot;prUrl&quot;:&quot;https://github.com/SANTOSH-patra-8528095052/night-shift-sandbox/pull/2&quot;,&quot;stepId&quot;:&quot;S-02&quot;,&quot;ts&quot;:&quot;2026-12-20T21:28:24.246Z&quot;,&quot;agent&quot;:&quot;planner&quot;,&quot;action&quot;:&quot;confirm fix&quot;,&quot;result&quot;:&quot;ok&quot;,&quot;gateVerdict&quot;:&quot;not_run&quot;,&quot;tokens&quot;:null,&quot;costUsd&quot;:null,&quot;change&quot;:&quot;Confirmed: the fix to src/server.ts from run 2026-12-20-2 is merged and gone from main&quot;}</pre></details></article></section>
+<section><h2>What I Wouldn't Touch (2)</h2><article class="entry refused"><h3>S-03 · REFUSED — reason logged</h3>
+<p><em>I've assessed the risks. They're mostly your problem.</em></p><p>REFUSE src/app.ts:11 typescript:S5689 | Clause 1: issue type is not on the safe list: VULNERABILITY</p>
+
+<p class="facts">[FILE: REFUSE • RULE: typescript:S5689 • STATUS: refused]</p>
+<p><a href="https://sonarcloud.io/project/issues?id=SANTOSH-patra-8528095052_night-shift-sandbox&amp;open=AaKR2omTRcO1fDCAFC23">SonarQube issue</a></p><details><summary>Raw events</summary><pre>{&quot;issueKey&quot;:&quot;AaKR2omTRcO1fDCAFC23&quot;,&quot;ruleId&quot;:&quot;typescript:S5689&quot;,&quot;commitSha&quot;:null,&quot;prUrl&quot;:null,&quot;stepId&quot;:&quot;S-03&quot;,&quot;ts&quot;:&quot;2026-12-20T21:29:28.812Z&quot;,&quot;agent&quot;:&quot;planner&quot;,&quot;action&quot;:&quot;triage issue&quot;,&quot;result&quot;:&quot;refused&quot;,&quot;gateVerdict&quot;:&quot;not_run&quot;,&quot;tokens&quot;:null,&quot;costUsd&quot;:null,&quot;change&quot;:&quot;REFUSE src/app.ts:11 typescript:S5689 | Clause 1: issue type is not on the safe list: VULNERABILITY&quot;}</pre></details></article>
+<article class="entry refused"><h3>S-04 · REFUSED — reason logged</h3>
+<p><em>I've assessed the risks. They're mostly your problem.</em></p><p>REFUSE src/telemetry/tracker.ts:17 typescript:S1763 | Clause 1: security tag matched cwe</p>
+
+<p class="facts">[FILE: REFUSE • RULE: typescript:S1763 • STATUS: refused]</p>
+<p><a href="https://sonarcloud.io/project/issues?id=SANTOSH-patra-8528095052_night-shift-sandbox&amp;open=AaKR2omVRcO1fDCAFC24">SonarQube issue</a></p><details><summary>Raw events</summary><pre>{&quot;issueKey&quot;:&quot;AaKR2omVRcO1fDCAFC24&quot;,&quot;ruleId&quot;:&quot;typescript:S1763&quot;,&quot;commitSha&quot;:null,&quot;prUrl&quot;:null,&quot;stepId&quot;:&quot;S-04&quot;,&quot;ts&quot;:&quot;2026-12-20T21:29:28.818Z&quot;,&quot;agent&quot;:&quot;planner&quot;,&quot;action&quot;:&quot;triage issue&quot;,&quot;result&quot;:&quot;refused&quot;,&quot;gateVerdict&quot;:&quot;not_run&quot;,&quot;tokens&quot;:null,&quot;costUsd&quot;:null,&quot;change&quot;:&quot;REFUSE src/telemetry/tracker.ts:17 typescript:S1763 | Clause 1: security tag matched cwe&quot;}</pre></details></article></section>
+<section><h2>Your Problem Now (0)</h2><p>None.</p></section>
+<section><h2>Already handled (0)</h2><p>None.</p></section>
+<section><h2>Full timeline</h2><ol><li><code>S-02</code> APPROVED and confirmed on main — Confirmed: the fix to src/server.ts from run 2026-12-20-2 is merged and gone from main</li><li><code>S-03</code> REFUSED — reason logged — REFUSE src/app.ts:11 typescript:S5689 | Clause 1: issue type is not on the safe list: VULNERABILITY</li><li><code>S-04</code> REFUSED — reason logged — REFUSE src/telemetry/tracker.ts:17 typescript:S1763 | Clause 1: security tag matched cwe</li></ol></section></div></body></html>
