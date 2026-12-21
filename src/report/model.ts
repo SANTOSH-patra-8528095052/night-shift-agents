@@ -6,6 +6,8 @@ export type Outcome = "ready" | "confirmed" | "refused" | "quarantined" | "defer
 export interface IssueEntry {
   readonly issueKey: string;
   readonly ruleId: string;
+  /** The file the log names for this issue, or null when no step names one. */
+  readonly file: string | null;
   readonly outcome: Outcome;
   /** The step that decided the outcome. */
   readonly stepId: string;
@@ -67,12 +69,24 @@ function runCost(steps: readonly AgentEvent[]): number | null {
   return costs.some((cost) => cost !== null) ? sum(costs) : null;
 }
 
+/** A path with an extension, as planner and worker messages write it, with an optional line after it. */
+const filePattern = /(?<=^|\s)[\w./-]*[\w-]\.[A-Za-z]{1,5}(?=:\d|:?\s|:?$)/;
+
+function namedFile(steps: readonly AgentEvent[]): string | null {
+  for (const step of steps) {
+    const found = filePattern.exec(step.change ?? "");
+    if (found !== null) return found[0];
+  }
+  return null;
+}
+
 function toEntry(issueKey: string, steps: readonly AgentEvent[]): IssueEntry {
   const { outcome, event } = decide(steps);
   const triaged = steps.find((step) => step.action === "triage issue")?.change ?? "";
   return {
     issueKey,
     ruleId: steps.find((step) => step.ruleId !== null)?.ruleId ?? "unknown rule",
+    file: namedFile(steps),
     outcome,
     stepId: event.stepId,
     ts: event.ts,

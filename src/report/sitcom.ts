@@ -60,10 +60,11 @@ function comic(report: NightReport): string {
 
 function row(report: NightReport, entry: IssueEntry): string {
   const cost = entry.costUsd === null ? "" : ` • COST: $${entry.costUsd.toFixed(3)}`;
+  const file = entry.file === null ? "" : `FILE: ${escapeHtml(entry.file)} • `;
   return `<article class="entry ${entry.outcome}"><h3>${escapeHtml(entry.stepId)} · ${stamps[entry.outcome]}</h3>
 <p><em>${escapeHtml(lines[entry.outcome])}</em></p><p>${escapeHtml(entry.edit ?? entry.summary)}</p>
 ${entry.edit === null ? "" : `<p>${escapeHtml(entry.summary)}</p>`}
-<p class="facts">[FILE: ${escapeHtml(entry.summary.split(" ")[0] ?? "")} • RULE: ${escapeHtml(entry.ruleId)} • STATUS: ${entry.outcome}${cost}]</p>
+<p class="facts">[${file}RULE: ${escapeHtml(entry.ruleId)} • STATUS: ${entry.outcome}${cost}]</p>
 <p>${links(report, entry)}</p>${rawSteps(entry.steps)}</article>`;
 }
 
@@ -71,16 +72,26 @@ function card(report: NightReport, title: string, entries: readonly IssueEntry[]
   return `<section><h2>${escapeHtml(title)} (${String(entries.length)})</h2>${entries.length === 0 ? "<p>None.</p>" : entries.map((e) => row(report, e)).join("\n")}</section>`;
 }
 
-export function renderSitcom(report: NightReport): string {
-  const needsYou = report.entries.filter((e) => e.needsHuman && (e.outcome === "ready" || e.outcome === "confirmed"));
+/** PRs still waiting for a person to approve them. */
+function bossBar(report: NightReport, waiting: readonly IssueEntry[]): string {
+  if (waiting.length === 0) return "";
+  const items = waiting.map((e) => `<li><code>${escapeHtml(e.stepId)}</code> ${links(report, e)}</li>`).join("");
+  return `<aside class="boss"><strong>GET THE BOSS</strong> We need an adult in the room.<ul>${items}</ul></aside>`;
+}
+
+export function renderSitcom(report: NightReport, hasAudio = false): string {
+  const needsYou = withOutcome(report, "ready").filter((e) => e.needsHuman);
+  const did = withOutcome(report, "ready", "confirmed").filter((e) => !needsYou.includes(e));
+  const audio = hasAudio ? `<p>Play the morning voicemail<br><audio controls preload="none" src="report.mp3"></audio></p>` : "";
   const rest = [...needsYou, ...withOutcome(report, "quarantined", "deferred", "unfinished")];
   const shift = report.downshift === null ? "" : `<p>${escapeHtml(report.downshift.stepId)}: ${escapeHtml(report.downshift.change ?? "")}</p>`;
   const crash = report.resumes.map((e) => `<div class="interlude">${escapeHtml(e.stepId)} · The Replacement has clocked in. ${escapeHtml(e.change ?? "")}</div>`).join("");
   return `<h1>THE DAILY SHENANIGANS</h1><p class="facts">${escapeHtml(episodeTitle(report))} · run ${escapeHtml(report.runId)}</p>
-<p>${escapeHtml(report.wallet ?? "The shift is not over.")}</p>${shift}${crash}${comic(report)}
-${card(report, "What I Actually Did", withOutcome(report, "ready", "confirmed"))}
+<p>${escapeHtml(report.wallet ?? "The shift is not over.")}</p>${shift}${audio}${crash}${comic(report)}
+${card(report, "What I Actually Did", did)}
 ${card(report, "What I Wouldn't Touch", withOutcome(report, "refused"))}
 ${card(report, "Your Problem Now", rest)}
 ${card(report, "Already handled", withOutcome(report, "skipped"))}
-<section><h2>Full timeline</h2><ol>${report.entries.map((e) => `<li><code>${escapeHtml(e.stepId)}</code> ${stamps[e.outcome]} — ${escapeHtml(e.edit ?? e.summary)}</li>`).join("")}</ol></section>`;
+${bossBar(report, needsYou)}
+<section><h2>Full timeline</h2><ol>${[...report.entries].sort((a, b) => a.stepId.localeCompare(b.stepId, "en", { numeric: true })).map((e) => `<li><code>${escapeHtml(e.stepId)}</code> ${stamps[e.outcome]} — ${escapeHtml(e.edit ?? e.summary)}</li>`).join("")}</ol></section>`;
 }
