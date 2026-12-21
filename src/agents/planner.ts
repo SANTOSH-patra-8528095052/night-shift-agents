@@ -26,7 +26,9 @@ export function adapterCommand(command: string): CommandSpec {
 }
 
 /** Updates the clone and runs its tests, so that triage sees coverage of today's code. */
-async function freshCoverage(context: NightContext): Promise<CoverageReport> {
+export async function freshCoverage(
+  context: Pick<NightContext, "services" | "paths" | "adapter" | "config">
+): Promise<CoverageReport> {
   const { services, paths, adapter, config } = context;
   const synced = await services.git.syncMain();
   if (!synced.ok) throw new Error(`Cannot update the target clone: ${synced.detail}`);
