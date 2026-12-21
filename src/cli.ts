@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 import { loadConfig, type NightConfig } from "./agents/config.js";
@@ -20,13 +20,15 @@ import { buildReport } from "./report/model.js";
 import type { Scenario } from "./report/modes.js";
 import { writeReport } from "./report/write.js";
 import { createSonarClient } from "./sonar/client.js";
+import { reportLink, uiPort } from "./ui/link.js";
 import { createRunner } from "./ui/runner.js";
-import { createUiServer } from "./ui/server.js";
+import { createUiServer, type LatestRun } from "./ui/server.js";
 import { createGitOps } from "./worker/gitOps.js";
 import { runCommand } from "./worker/process.js";
 import { createPullRequests } from "./worker/pullRequests.js";
 import { runTests } from "./worker/testRunner.js";
 import { createTirionRunner } from "./worker/tirionRunner.js";
+import { loadUserVariables } from "./worker/userEnv.js";
 
 const projectDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -86,9 +88,14 @@ type CliValues = ReturnType<typeof parseCli>["values"];
 
 const voice = { model: "en_GB-alan-medium", lengthScale: 0.95, noiseW: 0.8 };
 
+function sayReport(runId: string, file: string): void {
+  say(`Report: ${reportLink(runId)}  (opens while \`npm run ui\` is running)`);
+  say(`File:   ${pathToFileURL(file).href}`);
+}
+
 async function report(dataDir: string, runId: string | undefined): Promise<void> {
   if (runId === undefined) throw new Error(usage);
-  say(`Report written to ${await writeReport(runDirFor(dataDir, runId), voice)}`);
+  sayReport(runId, await writeReport(runDirFor(dataDir, runId), voice));
 }
 
 /**
@@ -119,22 +126,20 @@ async function openScenario(config: NightConfig): Promise<Scenario> {
     if (bucket === "REFUSE") continue;
     jobs.push({ bucket, fileTokens: estimateFileTokens(await readFile(path.join(repoDir, filePath), "utf8")) });
   }
-  const note = `Real, from SonarQube now: ${String(open.length)} open issues, ${String(jobs.length)} safe to attempt ` +
-    "(refused ones and ones with a pull request cost nothing). Coverage is from the last run.";
-  return { name: "Tonight's real issues", note, jobs };
+  const note = `${String(open.length)} open issues in SonarQube now, ${String(jobs.length)} safe to fix.`;
+  return { note, jobs };
 }
 
-/** The last few things the current run wrote to its event log. */
-async function recentEvents(): Promise<string> {
+/** The last few things the current run wrote to its event log, and its report once there is one. */
+async function latestRun(): Promise<LatestRun> {
   const pointer = await readJsonIfPresent(path.join(projectDir, "state", "current-run.json"));
   const runId = (pointer as { runId?: unknown } | undefined)?.runId;
-  if (typeof runId !== "string") return "No run yet.";
+  if (typeof runId !== "string") return { reportId: null, log: "No run yet." };
   const { events } = await openEventLog(runDirFor(projectDir, runId)).read();
-  const lines = events.slice(-8).map((event) => `${event.stepId} ${event.change ?? event.action}`);
-  return [`Latest steps of run ${runId}:`, ...lines].join("\n");
+  const lines = events.slice(-4).map((event) => `${event.stepId} ${event.change ?? event.action}`);
+  const reportId = existsSync(path.join(runDirFor(projectDir, runId), "report.html")) ? runId : null;
+  return { reportId, log: [`Run ${runId}:`, ...lines].join("\n") };
 }
-
-const uiPort = 4173;
 
 function serveUi(config: NightConfig): void {
   const cli = fileURLToPath(import.meta.url);
@@ -147,7 +152,12 @@ function serveUi(config: NightConfig): void {
     rates: config.rates,
     runner,
     openScenario: () => openScenario(config),
-    recent: recentEvents
+    latest: latestRun,
+    runsDir: path.join(projectDir, "runs")
+  });
+  server.on("error", (error) => {
+    process.stderr.write(`Cannot open the control page on port ${String(uiPort)}: ${error.message}. Is it already running?\n`);
+    process.exitCode = 1;
   });
   server.listen(uiPort, "127.0.0.1", () => { say(`Control page: http://127.0.0.1:${String(uiPort)}  (Ctrl+C to close)`); });
 }
@@ -157,6 +167,10 @@ async function main(): Promise<void> {
   const { values, positionals } = parseCli(rest);
   // Runs, state and the clone always live in this project, never in a folder from the command line.
   const dataDir = projectDir;
+  // Values already set win, then .env, then what Windows has saved for the user.
+  const envFile = path.join(projectDir, ".env");
+  if (existsSync(envFile)) process.loadEnvFile(envFile);
+  await loadUserVariables();
   if (command === "report") return report(dataDir, positionals[0]);
   const config = await loadConfig(path.resolve(values.config ?? path.join(projectDir, "config", "night.json")));
   if (command === "ui") {
@@ -191,10 +205,11 @@ async function night(command: string | undefined, config: NightConfig, values: C
 /** Renders the morning report, then the voicemail and the Discord message when they are set up. */
 async function finish(runId: string, runDir: string): Promise<void> {
   const file = await writeReport(runDir, voice);
-  say(`Run ${runId} finished. Report: ${file}`);
+  say(`Run ${runId} finished.`);
+  sayReport(runId, file);
   const audio = existsSync(path.join(runDir, "report.mp3")) ? path.join(runDir, "report.mp3") : null;
   const { events, skippedLines } = await openEventLog(runDir).read();
-  const sent = await notifyDiscord(process.env.DISCORD_WEBHOOK_URL, buildReport(runId, events, skippedLines), file, audio);
+  const sent = await notifyDiscord(process.env.DISCORD_WEBHOOK_URL, buildReport(runId, events, skippedLines), reportLink(runId), audio);
   say(`Discord: ${sent}${audio === null ? " (no voicemail audio: Piper or ffmpeg is not available)" : ""}`);
 }
 

@@ -1,9 +1,18 @@
 import { randomBytes } from "node:crypto";
+import { readdir, readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import path from "node:path";
 
 import { isModeName, type ModelRate, type Modes } from "../core/budget.js";
-import { exampleJobs, modesPage, statusPage, type Scenario } from "../report/modes.js";
+import { exampleJobs, modesPage, nightNames, statusPage, type Choice, type NightName, type Scenario } from "../report/modes.js";
 import type { Runner } from "./runner.js";
+
+export interface LatestRun {
+  /** The newest run that has a report, or null. */
+  readonly reportId: string | null;
+  /** The last lines of the current run's event log. */
+  readonly log: string;
+}
 
 export interface UiOptions {
   readonly modes: Modes;
@@ -11,33 +20,53 @@ export interface UiOptions {
   readonly runner: Runner;
   /** Tonight's real queue. */
   readonly openScenario: () => Promise<Scenario>;
-  /** The latest lines of the current run's event log. */
-  readonly recent: () => Promise<string>;
+  readonly latest: () => Promise<LatestRun>;
+  /** The runs/ folder, for serving reports. */
+  readonly runsDir: string;
 }
 
-function example(name: string, auto: number, propose: number, fileTokens: number): Scenario {
-  const note = `Example, not real issues: ${String(auto)} AUTO and ${String(propose)} PROPOSE, files of ${String(fileTokens)} tokens.`;
-  return { name, note, jobs: exampleJobs(auto, propose, fileTokens) };
-}
+const examples = { small: [4, 2, 2000], busy: [30, 15, 2000], big: [2, 4, 10_000] } as const;
+const reportFiles: Readonly<Record<string, string>> = { "report.html": "text/html; charset=utf-8", "report.mp3": "audio/mpeg" };
 
-function whole(text: string | null, most: number): number {
-  const value = Math.floor(Number(text ?? "0"));
+function whole(text: string, most: number): number {
+  const value = Math.floor(Number(text));
   return Number.isFinite(value) ? Math.min(most, Math.max(0, value)) : 0;
 }
 
-async function scenarios(options: UiOptions, query: URLSearchParams): Promise<readonly Scenario[]> {
-  let real: Scenario;
+function isNight(value: string): value is NightName {
+  return Object.hasOwn(nightNames, value);
+}
+
+function readChoice(query: URLSearchParams): Choice {
+  const night = query.get("night") ?? "real";
+  const mode = query.get("mode");
+  return {
+    night: isNight(night) ? night : "real",
+    mode: isModeName(mode) ? mode : "balanced",
+    hours: query.get("hours") === "6" ? 6 : 0,
+    auto: whole(query.get("auto") ?? "5", 1000),
+    propose: whole(query.get("propose") ?? "2", 1000),
+    tokens: whole(query.get("tokens") ?? "3000", 1_000_000)
+  };
+}
+
+function example(auto: number, propose: number, fileTokens: number): Scenario {
+  const note = `Not real issues: ${String(auto)} AUTO and ${String(propose)} PROPOSE, files of ${String(fileTokens)} tokens.`;
+  return { note, jobs: exampleJobs(auto, propose, fileTokens) };
+}
+
+async function scenarioFor(options: UiOptions, choice: Choice): Promise<Scenario> {
+  if (choice.night === "custom") return example(choice.auto, choice.propose, choice.tokens);
+  if (choice.night !== "real") {
+    const [auto, propose, fileTokens] = examples[choice.night];
+    return example(auto, propose, fileTokens);
+  }
   try {
-    real = await options.openScenario();
+    return await options.openScenario();
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    real = { name: "Tonight's real issues", note: `Could not read them: ${reason}`, jobs: [] };
+    return { note: `Could not read them: ${reason}`, jobs: [] };
   }
-  const list = [real, example("Small night", 4, 2, 2000), example("Busy night", 30, 15, 2000), example("Big files", 2, 4, 10_000)];
-  if (query.has("auto")) {
-    list.push(example("Yours", whole(query.get("auto"), 1000), whole(query.get("propose"), 1000), whole(query.get("tokens"), 1_000_000)));
-  }
-  return list;
 }
 
 async function readForm(request: IncomingMessage): Promise<URLSearchParams> {
@@ -49,41 +78,56 @@ async function readForm(request: IncomingMessage): Promise<URLSearchParams> {
   return new URLSearchParams(body);
 }
 
-function reply(response: ServerResponse, status: number, text: string, type = "text/html"): void {
-  response.writeHead(status, { "content-type": `${type}; charset=utf-8`, "cache-control": "no-store" });
-  response.end(text);
+function reply(response: ServerResponse, status: number, body: string | Buffer, type = "text/html; charset=utf-8"): void {
+  response.writeHead(status, { "content-type": type, "cache-control": "no-store" });
+  response.end(body);
 }
 
 function refuse(response: ServerResponse, status: number, text: string): void {
-  reply(response, status, text, "text/plain");
+  reply(response, status, text, "text/plain; charset=utf-8");
+}
+
+function redirect(response: ServerResponse, location: string): void {
+  response.writeHead(303, { location });
+  response.end();
 }
 
 /** Does what a button asked. Only fixed modes and durations ever reach the runner. */
-function act(options: UiOptions, path: string, form: URLSearchParams, response: ServerResponse): void {
-  if (path === "/stop") {
+function act(options: UiOptions, route: string, form: URLSearchParams, response: ServerResponse): void {
+  if (route === "/stop") {
     options.runner.stop();
-  } else {
-    const mode = form.get("mode");
-    const hours = form.get("hours");
-    if (path !== "/start" || !isModeName(mode) || (hours !== "0" && hours !== "6")) {
-      refuse(response, 400, "Bad request");
-      return;
-    }
-    if (!options.runner.start(mode, hours === "6" ? 6 : 0)) {
-      refuse(response, 409, "A run is already working");
-      return;
-    }
+    redirect(response, "/");
+    return;
   }
-  response.writeHead(303, { location: "/" });
-  response.end();
+  const mode = form.get("mode");
+  const hours = form.get("hours");
+  if (route !== "/start" || !isModeName(mode) || (hours !== "0" && hours !== "6")) refuse(response, 400, "Bad request");
+  else if (!options.runner.start(mode, hours === "6" ? 6 : 0)) refuse(response, 409, "A run is already working");
+  else redirect(response, `/?mode=${mode}&hours=${hours}`);
+}
+
+/** Both names are matched against what is on disk or listed here; the address never builds a path. */
+async function showReport(options: UiOptions, route: string, response: ServerResponse): Promise<void> {
+  const [, , wantedRun, wantedFile] = route.split("/");
+  const run = (await readdir(options.runsDir)).find((name) => name === wantedRun);
+  const file = Object.keys(reportFiles).find((name) => name === wantedFile);
+  if (run === undefined || file === undefined) {
+    refuse(response, 404, "Not found");
+    return;
+  }
+  reply(response, 200, await readFile(path.join(options.runsDir, run, file)), reportFiles[file]);
 }
 
 async function show(options: UiOptions, url: URL, token: string, response: ServerResponse): Promise<void> {
   if (url.pathname === "/status") {
-    const log = `${options.runner.output()}\n${await options.recent()}`;
-    reply(response, 200, statusPage(options.runner.running(), log, token));
+    const { reportId, log } = await options.latest();
+    const output = options.runner.output().trimEnd().split("\n").slice(-3).join("\n");
+    reply(response, 200, statusPage({ running: options.runner.running(), reportId, log: `${log}\n${output}`.trim() }, token));
+  } else if (url.pathname.startsWith("/report/")) {
+    await showReport(options, url.pathname, response);
   } else if (url.pathname === "/") {
-    reply(response, 200, modesPage(await scenarios(options, url.searchParams), options.modes, options.rates, token));
+    const choice = readChoice(url.searchParams);
+    reply(response, 200, modesPage(choice, await scenarioFor(options, choice), options.modes, options.rates, token));
   } else {
     refuse(response, 404, "Not found");
   }
@@ -113,7 +157,7 @@ export function createUiServer(options: UiOptions): Server {
   };
   return createServer((request, response) => {
     handle(request, response).catch(() => {
-      reply(response, 500, "The page could not be built", "text/plain");
+      refuse(response, 500, "The page could not be built");
     });
   });
 }

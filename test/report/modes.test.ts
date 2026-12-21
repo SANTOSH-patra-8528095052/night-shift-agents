@@ -1,12 +1,16 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { request } from "node:http";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { Modes } from "../../src/core/budget.js";
 import { project } from "../../src/core/projection.js";
 import { exampleJobs } from "../../src/report/modes.js";
+import { reportLink } from "../../src/ui/link.js";
 import { createRunner } from "../../src/ui/runner.js";
-import { createUiServer } from "../../src/ui/server.js";
+import { createUiServer, type UiOptions } from "../../src/ui/server.js";
 
 const modes: Modes = {
   thrifty: { capUsd: 1, strikes: 1, propose: false, models: { AUTO: "small", PROPOSE: "small" }, maxFileTokens: 3000 },
@@ -34,9 +38,13 @@ describe("cost projection", () => {
 
 const started: string[] = [];
 let stopped = 0;
-const server = createUiServer({
+const runsDir = await mkdtemp(path.join(tmpdir(), "night-ui-"));
+await mkdir(path.join(runsDir, "2026-01-02"));
+await writeFile(path.join(runsDir, "2026-01-02", "report.html"), "<h1>the report</h1>");
+const uiOptions: UiOptions = {
   modes,
   rates,
+  runsDir,
   runner: {
     running: () => started.length > 0,
     start: (mode, hours) => started.push(`${mode} ${String(hours)}`) === 1,
@@ -44,8 +52,10 @@ const server = createUiServer({
     output: () => "<out>"
   },
   openScenario: () => Promise.reject(new Error("<offline>")),
-  recent: () => Promise.resolve("S-01 started")
-});
+  latest: () => Promise.resolve({ reportId: "2026-01-02", log: "S-01 started" })
+};
+const server = createUiServer(uiOptions);
+const reports = createUiServer(uiOptions);
 
 describe("the control page", () => {
   let base = "";
@@ -59,14 +69,15 @@ describe("the control page", () => {
   const post = (path: string, fields: Record<string, string>): Promise<Response> =>
     fetch(`${base}${path}`, { method: "POST", body: new URLSearchParams(fields), redirect: "manual" });
 
-  it("prices every mode, says why real issues are missing, and shows the log escaped", async () => {
-    const html = await (await fetch(`${base}/?auto=3&propose=1&tokens=10`)).text();
-    for (const mode of ["thrifty", "balanced", "overdrive"]) expect(html).toContain(`npm run night -- --mode ${mode}`);
-    expect(html).toContain("&lt;offline&gt;");
-    expect(html).toContain("3 AUTO and 1 PROPOSE");
-    expect(html).toContain("npm run night -- --mode thrifty --hours 6 --every 30");
-    expect(await (await fetch(`${base}/status`)).text()).toContain("&lt;out&gt;\nS-01 started");
-    expect((await fetch(`${base}/nothing`)).status).toBe(404);
+  const page = async (route: string): Promise<string> => (await fetch(`${base}${route}`)).text();
+
+  it("prices the chosen night and shows the matching terminal command", async () => {
+    expect(await page("/")).toContain("&lt;offline&gt;");
+    const own = await page("/?night=custom&mode=thrifty&hours=6&auto=3&propose=1&tokens=10");
+    expect(own).toContain("3 AUTO and 1 PROPOSE");
+    expect(own).toContain("3 to fix · 1 deferred");
+    expect(own).toContain("npm run night -- --mode thrifty --hours 6 --every 30</pre>");
+    expect(await page("/?night=busy&mode=nonsense")).toContain("npm run night -- --mode balanced</pre>");
   });
 
   it("acts only with the page's token, a known mode and this computer's address", async () => {
@@ -84,6 +95,34 @@ describe("the control page", () => {
     expect(started[0]).toBe("thrifty 6");
     expect((await post("/stop", { token })).status).toBe(303);
     expect(stopped).toBe(1);
+  });
+});
+
+describe("the report link", () => {
+  it("points at this computer's control page", () => {
+    expect(reportLink("2026-01-02")).toBe("http://127.0.0.1:4173/report/2026-01-02/report.html");
+  });
+
+  let base = "";
+  const page = async (route: string): Promise<string> => (await fetch(`${base}${route}`)).text();
+
+  beforeAll(async () => {
+    await new Promise<void>((resolve) => reports.listen(0, "127.0.0.1", resolve));
+    base = `http://127.0.0.1:${String((reports.address() as AddressInfo).port)}`;
+  });
+  afterAll(async () => {
+    reports.close();
+    await rm(runsDir, { recursive: true, force: true });
+  });
+
+  it("links the latest report, serves it, and serves nothing else", async () => {
+    const status = await page("/status");
+    expect(status).toContain("S-01 started\n&lt;out&gt;");
+    expect(status).toContain('href="/report/2026-01-02/report.html"');
+    expect(await page("/report/2026-01-02/report.html")).toBe("<h1>the report</h1>");
+    for (const route of ["/nothing", "/report/2026-01-02/events.jsonl", "/report/..%2F/report.html"]) {
+      expect((await fetch(`${base}${route}`)).status).toBe(404);
+    }
   });
 });
 
