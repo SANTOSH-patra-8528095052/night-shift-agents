@@ -82,10 +82,11 @@ All optional, and `.env` is never committed.
 | `SONAR_TOKEN` | Higher rate limits. Public projects are read without it |
 | `DISCORD_WEBHOOK_URL` | Posts the summary and voicemail to a channel |
 | `PIPER_VOICE_DIR` | Folder holding the voice for the voicemail |
+| `PIPER_BIN_DIR` | Folder holding `piper` and `ffmpeg`, if they are not on your `PATH` |
 
-Values already set in your terminal win over `.env`. On Windows, saved user variables are read too.
+`.env` is the only place these are read from. The same names set in a terminal or saved in Windows are ignored.
 
-For the voicemail: `pip install piper-tts`, install `ffmpeg`, put both on your `PATH`, then `python -m piper.download_voices en_GB-alan-medium` and set `PIPER_VOICE_DIR` to where it was saved.
+For the voicemail: `pip install piper-tts`, install `ffmpeg`, put both on your `PATH` or name their folder in `PIPER_BIN_DIR`, then `python -m piper.download_voices en_GB-alan-medium` and set `PIPER_VOICE_DIR` to where it was saved.
 
 ## Run
 
