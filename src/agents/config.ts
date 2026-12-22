@@ -9,6 +9,8 @@ export interface NightConfig {
   readonly gate: { readonly intervalMs: number; readonly maxPolls: number };
   readonly tirion: { readonly executable: string; readonly timeoutMs: number };
   readonly ghPath: string;
+  /** The repository whose gh-pages branch holds the latest report. Nothing is published without it. */
+  readonly pages?: { readonly repository: string };
   readonly testTimeoutMs: number;
   readonly defaultMode: ModeName;
   readonly modes: Modes;

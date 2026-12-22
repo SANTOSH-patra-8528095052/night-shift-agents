@@ -122,6 +122,11 @@ describe("a stopped run", () => {
     expect(buildReport("r", [started, ev({ action: "finish run", change: "Done" })], 0).stopped).toBe(false);
   });
 
+  it("adds the live link to the Discord headline when given", () => {
+    const report = buildReport("r", good, 0);
+    expect(headline(report, "p", "https://live/")).toMatch(/: p\nLive report \(always the latest run\): https:\/\/live\/$/);
+  });
+
   it("marks the Discord headline as stopped before finishing and still gives the tally", () => {
     const report = buildReport("r", [ev({ action: "start run", change: "Started" }), ...good], 0);
     expect(headline(report, "p")).toBe(

@@ -13,6 +13,7 @@ import { isModeName } from "./core/budget.js";
 import { openEventLog } from "./core/eventLog.js";
 import { readJsonIfPresent } from "./core/jobStore.js";
 import { notifyDiscord } from "./report/discord.js";
+import { shareLive } from "./report/publish.js";
 import { buildReport } from "./report/model.js";
 import { writeReport } from "./report/write.js";
 import { createSonarClient } from "./sonar/client.js";
@@ -109,7 +110,7 @@ async function latestRun(): Promise<LatestRun> {
 }
 
 /** The page's Stop has time for the voicemail and Discord; Ctrl+C writes the page only. */
-const writeFull = (run: StoppedRun): Promise<void> => finish(run.runId, run.runDir);
+const writeFull = (config: NightConfig) => (run: StoppedRun): Promise<void> => finish(run.runId, run.runDir, config);
 const writePage = async (run: StoppedRun): Promise<void> => { sayReport(run.runId, await writeReport(run.runDir)); };
 
 function serveUi(config: NightConfig, available: TirionModels | null): void {
@@ -120,7 +121,7 @@ function serveUi(config: NightConfig, available: TirionModels | null): void {
       ...(model === "" ? [] : ["--model", model])
     ],
     projectDir,
-    (startedAt) => reportStopped(projectDir, startedAt, writeFull)
+    (startedAt) => reportStopped(projectDir, startedAt, writeFull(config))
   );
   const byMode = withModels(config, available);
   const tirion = available === null ? {} : {
@@ -191,17 +192,20 @@ async function night(command: string | undefined, config: NightConfig, values: C
     hours: readNumber(values.hours ?? "0", "hours"),
     everyMinutes
   });
-  await finish(result.runId, result.runDir);
+  await finish(result.runId, result.runDir, config);
 }
 
 /** Renders the morning report, then the voicemail and the Discord message when they are set up. */
-async function finish(runId: string, runDir: string): Promise<void> {
+async function finish(runId: string, runDir: string, config: NightConfig): Promise<void> {
   const file = await writeReport(runDir, voice);
   say(`Run ${runId}: report ready.`);
   sayReport(runId, file);
   const audio = existsSync(path.join(runDir, "report.mp3")) ? path.join(runDir, "report.mp3") : null;
   const { events, skippedLines } = await openEventLog(runDir).read();
-  const sent = await notifyDiscord(process.env.DISCORD_WEBHOOK_URL, buildReport(runId, events, skippedLines), reportLink(runId), audio);
+  const live = await shareLive(config.ghPath, config.pages?.repository, runDir, say);
+  const sent = await notifyDiscord(
+    process.env.DISCORD_WEBHOOK_URL, buildReport(runId, events, skippedLines), reportLink(runId), audio, undefined, live
+  );
   say(`Discord: ${sent}${audio === null ? " (no voicemail audio: Piper or ffmpeg is not available)" : ""}`);
 }
 

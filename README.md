@@ -123,6 +123,10 @@ Every run gets its own dated folder, `runs/2026-12-21/`, then `-2`, `-3` for lat
 
 Open `report.html` directly, or use the `http://127.0.0.1:4173/report/...` link while `npm run ui` is running. The folders already in a fresh clone are this project's own run logs.
 
+## Live report (optional)
+
+Set `pages.repository` in `config/night.json` to `owner/name` and turn on GitHub Pages for that repository (Settings, Pages, Deploy from a branch, `gh-pages`, `/ (root)`). After each night the latest report is published to `https://owner.github.io/name/`, and Discord gets that link only if it opens. Remove the `pages` entry to skip this. Older reports stay in `runs/` and behind the local link.
+
 ## How it works
 
 The **planner** and **worker** are two Omega agents. The planner sorts each issue by fixed rules, not by an LLM's opinion:
@@ -141,4 +145,4 @@ To support another language, add a file beside `adapters/typescript.json`. Only 
 
 ## More
 
-[Results and limits](docs/RESULTS.md) · [Decisions](docs/DECISIONS.md) · [Blocked](docs/BLOCKED.md) · [Demo script](docs/DEMO.md) · [Contracts](CONTRACTS.md) · MIT licence
+[Results and limits](docs/RESULTS.md) · [Decisions](docs/DECISIONS.md) · [Contracts](CONTRACTS.md) · MIT licence

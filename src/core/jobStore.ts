@@ -176,6 +176,21 @@ async function writeAll(handle: Awaited<ReturnType<typeof open>>, data: Buffer):
   }
 }
 
+const lockedCodes = new Set(["EPERM", "EACCES", "EBUSY"]);
+
+/** Windows refuses a rename while a scanner or indexer has the file open, so wait and try again. */
+export async function renameWhenFree(from: string, to: string, move: typeof rename = rename): Promise<void> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await move(from, to);
+      return;
+    } catch (error) {
+      if (attempt >= 10 || !isErrno(error) || !lockedCodes.has(error.code)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, attempt * 50));
+    }
+  }
+}
+
 /** Replaces a JSON file so that a crash leaves either the old or the new content. */
 export async function writeJsonAtomic(file: string, value: unknown): Promise<void> {
   const tmp = `${file}.tmp`;
@@ -189,7 +204,7 @@ export async function writeJsonAtomic(file: string, value: unknown): Promise<voi
     await handle.close();
   }
 
-  await rename(tmp, file);
+  await renameWhenFree(tmp, file);
 }
 
 /** Parsed content of a JSON file, or undefined when the file does not exist. */
