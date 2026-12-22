@@ -11,6 +11,7 @@
   "gate": { "intervalMs": 20000, "maxPolls": 45 },
   "tirion": { "executable": "tirion", "timeoutMs": 600000 },
   "ghPath": "C:\\Program Files\\GitHub CLI\\gh.exe",
+  "pages": { "repository": "SANTOSH-patra-8528095052/night-shift-agents" },
   "testTimeoutMs": 600000,
   "defaultMode": "balanced",
   "modes": {
